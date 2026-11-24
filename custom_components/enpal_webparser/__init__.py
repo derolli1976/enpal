@@ -27,6 +27,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN
 from .devices import async_setup_devices
+from .sensor import async_prepare_coordinator
 from .wallbox_api import WallboxApiClient
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -116,7 +117,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Validate the first fetch before HA registers any platform.
     try:
-        from .sensor import async_prepare_coordinator
         await async_prepare_coordinator(hass, entry)
     except (Exception, asyncio.CancelledError):
         await _async_close_entry_clients(hass, entry)
