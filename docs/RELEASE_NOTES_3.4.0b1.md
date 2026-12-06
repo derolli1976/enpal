@@ -32,7 +32,7 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 
 ## 🔍 Weitere Änderungen
 
-- **Discovery:** Boxen werden zusätzlich über den Status-Endpunkt der Enpal API erkannt, falls die Seite `/deviceMessages` nicht antwortet.
+- **Discovery:** Boxen ohne Weboberfläche werden zusätzlich über den Status-Endpunkt der Enpal API erkannt. Er wird nur gefragt, wenn weder die Startseite noch `/deviceMessages` antwortet.
 - **Diagnose:** Neue Diagnosedaten für den Integrations-Eintrag (Verbindungsstatus, Fehlerart, Übersicht der Messwerte). Schlüssel, InfluxDB-Token und Messwert-Inhalte (z. B. Seriennummern) werden nicht ausgegeben.
 - **DC-Energiezähler:** Fehlt die DC-Leistung kurzzeitig, zählt der berechnete Zähler für die Lücke nichts hinzu, statt die ganze Lücke mit dem nächsten Wert hochzurechnen.
 - **Test-Werkzeug:** `scripts/enpal_api_cli.py` liest Status, Schlüssel, Messwerte und den Datenstrom einer echten Box aus und vergleicht die Entity-IDs mit dem HTML-Modus.
@@ -53,7 +53,6 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 - Firmware mit dem Kartenlayout vor 8.51 zeigt einige Werte (z. B. Phasenleistungen) in zwei Karten; die Schnittstelle liefert jeden Wert nur einmal. Betroffen sind nur ältere Layouts.
 - Werte, die die Box als intern einstuft, liefert die Schnittstelle nicht. Entitäten, die nur über "Show unsupported/internal values" sichtbar waren, können deshalb stehen bleiben.
 - Die Integration erkennt das Ende der ersten Datenübertragung nach dem Verbinden an einer kurzen Pause im Datenstrom. Der Start dauert dadurch etwa eine Sekunde länger.
-- Die Einrichtung prüft weiterhin, ob `/deviceMessages` erreichbar ist.
 
 ## 🔄 Kompatibilität
 

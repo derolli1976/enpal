@@ -6,7 +6,8 @@
 #
 # Description:
 #   Network discovery utilities for finding Enpal boxes on the local network.
-#   Scans subnet for devices responding to /deviceMessages endpoint.
+#   Scans the subnet for the start page or /deviceMessages page of the box,
+#   with the Enpal API status endpoint as fallback.
 #
 # Author:       Oliver Stock (github.com/derolli1976)
 # License:      MIT
@@ -107,8 +108,9 @@ async def _probe_psk_status(session, ip: str, timeout: int) -> bool:
     """Whether the host answers like the PSK status endpoint of the Enpal API.
 
     The answer is a bare number (seconds the setup window is still open), a
-    weak marker on its own; it is only consulted when the deviceMessages
-    check did not match, e.g. on future firmware without that page.
+    weak marker on its own; it is only consulted when neither the start
+    page nor the deviceMessages page matched, e.g. on a box without web
+    interface.
     """
     from .api.enpal_api_client import STATUS_PATH, is_psk_status_answer
 
