@@ -1,0 +1,510 @@
+#
+# Tests for Enpal Webparser - PSK setup steps of the Enpal API (enpal_api_flow.py)
+#
+# The steps run in a minimal flow stand-in (form/menu results as dicts)
+# against the in-process mock box, so enrolment, window handling, manual
+# key entry and the error mapping are exercised end to end.
+#
+# To run: pytest custom_components/enpal_webparser/tests/test_enpal_api_flow.py
+#
+
+import json
+import os
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock
+
+import aiohttp
+import pytest
+import pytest_asyncio
+
+from custom_components.enpal_webparser import enpal_api_flow
+from custom_components.enpal_webparser.api.enpal_api_client import (
+    ApiNotSupported,
+    CannotConnect,
+    EnrolmentClosed,
+    PskAuthFailed,
+    PskNotConfigured,
+    ProtocolError,
+)
+from custom_components.enpal_webparser.config_flow import (
+    DATA_SOURCES,
+    redact_options,
+)
+from custom_components.enpal_webparser.enpal_api_flow import (
+    FIELD_PSK,
+    EnpalApiPskFlowMixin,
+    error_key,
+    format_remaining,
+)
+
+from .enpal_api_mock import MockEnpalBox
+
+PSK = bytes(range(32))
+TRANSLATIONS = Path(__file__).parent.parent / "translations"
+
+
+class _Flow(EnpalApiPskFlowMixin):
+    def __init__(self, host):
+        self.hass = MagicMock()
+        self._api_host = host
+        self.done = None
+
+    def async_show_form(self, **kwargs):
+        return {"type": "form", **kwargs}
+
+    def async_show_menu(self, **kwargs):
+        return {"type": "menu", **kwargs}
+
+    async def _async_api_psk_done(self, psk_hex, new_key):
+        self.done = (psk_hex, new_key)
+        return {"type": "done"}
+
+    async def _async_api_psk_shown(self):
+        return {"type": "shown"}
+
+
+@pytest_asyncio.fixture
+async def session(monkeypatch):
+    async with aiohttp.ClientSession() as client_session:
+        monkeypatch.setattr(enpal_api_flow, "async_get_clientsession", lambda hass: client_session)
+        yield client_session
+
+
+def test_error_keys():
+    assert error_key(ApiNotSupported()) == "api_not_supported"
+    assert error_key(PskNotConfigured()) == "psk_not_configured"
+    assert error_key(PskAuthFailed()) == "psk_auth_failed"
+    assert error_key(EnrolmentClosed()) == "enrol_window_closed"
+    assert error_key(CannotConnect()) == "cannot_connect"
+    assert error_key(ProtocolError()) == "api_protocol_error"
+
+
+def test_format_remaining():
+    assert format_remaining(540) == "9:00"
+    assert format_remaining(61) == "1:01"
+    assert format_remaining(-5) == "0:00"
+
+
+@pytest.mark.asyncio
+async def test_menu_offers_enrolment_and_manual_key():
+    result = await _Flow("192.168.1.50").async_step_api_psk()
+    assert result["type"] == "menu"
+    assert result["menu_options"] == ["api_psk_enrol", "api_psk_manual"]
+
+
+@pytest.mark.asyncio
+async def test_enrolment_happy_path(session):
+    async with MockEnpalBox(psk=None, enrol_window=480) as box:
+        flow = _Flow(box.host)
+        result = await flow.async_step_api_psk_enrol()
+        assert result["step_id"] == "api_psk_enrol" and not result["errors"]
+
+        result = await flow.async_step_api_psk_enrol({})
+        assert result["step_id"] == "api_psk_enrol_confirm"
+        assert result["description_placeholders"]["remaining"] == "8:00"
+
+        result = await flow.async_step_api_psk_enrol_confirm({})
+        assert result == {"type": "done"}
+        assert flow.done == (box.psk.hex(), True)
+
+
+@pytest.mark.asyncio
+async def test_enrolment_window_closed(session):
+    async with MockEnpalBox(psk=PSK, enrol_window=0) as box:
+        flow = _Flow(box.host)
+        result = await flow.async_step_api_psk_enrol({})
+        assert result["errors"] == {"base": "enrol_window_closed"}
+        assert flow.done is None
+
+
+@pytest.mark.asyncio
+async def test_enrolment_window_closes_before_confirm(session):
+    async with MockEnpalBox(psk=PSK, enrol_window=30) as box:
+        flow = _Flow(box.host)
+        await flow.async_step_api_psk_enrol({})
+        box.enrol_window = 0
+        result = await flow.async_step_api_psk_enrol_confirm({})
+        assert result["errors"] == {"base": "enrol_window_closed"}
+        assert result["description_placeholders"]["remaining"] == "0:00"
+        assert box.psk == PSK
+
+
+@pytest.mark.asyncio
+async def test_enrolment_box_unreachable(session):
+    flow = _Flow("127.0.0.1:1")
+    result = await flow.async_step_api_psk_enrol({})
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+@pytest.mark.asyncio
+async def test_manual_key_is_verified(session):
+    async with MockEnpalBox(psk=PSK) as box:
+        flow = _Flow(box.host)
+        result = await flow.async_step_api_psk_manual({FIELD_PSK: PSK.hex().upper()})
+        assert result == {"type": "done"}
+        assert flow.done == (PSK.hex(), False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", ["", "abc", "zz" * 32, "ab" * 33])
+async def test_manual_key_format(session, value):
+    flow = _Flow("127.0.0.1:1")
+    result = await flow.async_step_api_psk_manual({FIELD_PSK: value})
+    assert result["errors"] == {FIELD_PSK: "invalid_psk_format"}
+
+
+@pytest.mark.asyncio
+async def test_manual_wrong_key(session):
+    async with MockEnpalBox(psk=PSK) as box:
+        flow = _Flow(box.host)
+        result = await flow.async_step_api_psk_manual({FIELD_PSK: os.urandom(32).hex()})
+        assert result["errors"] == {"base": "psk_auth_failed"}
+        assert flow.done is None
+
+
+@pytest.mark.asyncio
+async def test_manual_key_box_without_psk(session):
+    async with MockEnpalBox(psk=None) as box:
+        flow = _Flow(box.host)
+        result = await flow.async_step_api_psk_manual({FIELD_PSK: PSK.hex()})
+        assert result["errors"] == {"base": "psk_not_configured"}
+
+
+@pytest.mark.asyncio
+async def test_show_step_displays_key_once():
+    flow = _Flow("192.168.1.50")
+    flow._api_shown_psk = PSK.hex()
+    result = await flow.async_step_api_psk_show()
+    assert result["description_placeholders"]["psk"] == PSK.hex()
+    assert await flow.async_step_api_psk_show({}) == {"type": "shown"}
+    assert flow._api_shown_psk is None
+
+
+def test_data_source_choices_are_translated():
+    assert DATA_SOURCES[-1] == "enpal_api"
+    for lang in ("en", "de"):
+        data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+        assert set(data["selector"]["data_source"]["options"]) == set(DATA_SOURCES)
+        assert data["selector"]["data_source"]["options"]["enpal_api"] == "Enpal API (Beta)"
+        assert set(data["selector"]["setup_mode"]["options"]) == {"discover", "manual"}
+        assert data["selector"]["discovered_device"]["options"]["manual"]
+        assert data["selector"]["api_psk_action"]["options"]["renew"]
+        assert data["config"]["step"]["configure"]["data"]["data_source"]
+        assert data["options"]["step"]["init"]["data"]["data_source"]
+
+
+def test_redact_options():
+    redacted = redact_options({"influx_token": "t", "api_psk": "x", "url": "http://a"})
+    assert redacted == {"influx_token": "**REDACTED**", "api_psk": "**REDACTED**",
+                        "url": "http://a"}
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_translations_cover_all_steps_and_errors(lang):
+    data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+    for section in ("config", "options"):
+        steps = data[section]["step"]
+        for step in ("api_psk", "api_psk_enrol", "api_psk_enrol_confirm",
+                     "api_psk_manual", "api_psk_show"):
+            assert steps[step]["title"], (section, step)
+        for error in ("enrol_window_closed", "cannot_connect", "api_not_supported",
+                      "psk_not_configured", "psk_auth_failed", "api_protocol_error",
+                      "invalid_psk_format"):
+            assert data[section]["error"][error], (section, error)
+    assert "{psk}" in data["config"]["create_entry"]["enpal_api_new_psk"]
+    assert data["config"]["step"]["reauth_confirm"]["title"]
+    assert data["options"]["step"]["api_psk_renew"]["data"]["confirm"]
+    for error in ("renew_not_confirmed", "renew_needs_connection", "renew_failed"):
+        assert data["options"]["error"][error]
+
+
+# ---------------------------------------------------------------------------
+# Reauth completion: store at once, reload exactly once when the flow ends
+# (a reload aborts running reauth flows; found in the end-to-end test)
+# ---------------------------------------------------------------------------
+
+def _reauth_flow(update_listeners):
+    from custom_components.enpal_webparser.config_flow import EnpalConfigFlow
+
+    flow = EnpalConfigFlow()
+    flow.hass = MagicMock()
+    flow.hass.data = {}
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    entry.data = {"use_options_flow": True, "psk": "00" * 32}
+    entry.update_listeners = update_listeners
+    flow._get_reauth_entry = lambda: entry
+    flow.context = {"source": "reauth"}
+    return flow, entry
+
+
+@pytest.mark.asyncio
+async def test_reauth_new_key_is_stored_and_reload_deferred():
+    from custom_components.enpal_webparser.enpal_api_flow import consume_skip_reload
+
+    flow, entry = _reauth_flow(update_listeners=[object()])
+    result = await flow._async_api_psk_done("ab" * 32, new_key=True)
+    assert result["step_id"] == "api_psk_show"
+    flow.hass.config_entries.async_update_entry.assert_called_once()
+    assert flow.hass.config_entries.async_update_entry.call_args.kwargs["data"]["psk"] == "ab" * 32
+    flow.hass.config_entries.async_schedule_reload.assert_not_called()
+    # The update listener of the loaded entry is told to skip its reload.
+    assert consume_skip_reload(flow.hass, "e1") is True
+
+
+@pytest.mark.asyncio
+async def test_reauth_closed_dialog_reloads_once():
+    flow, entry = _reauth_flow(update_listeners=[object()])
+    await flow._async_api_psk_done("ab" * 32, new_key=True)
+    flow.async_remove()
+    flow.hass.config_entries.async_schedule_reload.assert_called_once_with("e1")
+    flow.async_remove()
+    flow.hass.config_entries.async_schedule_reload.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_reauth_submitted_dialog_reloads_once():
+    flow, entry = _reauth_flow(update_listeners=[object()])
+    await flow._async_api_psk_done("ab" * 32, new_key=True)
+    result = await flow._async_api_psk_shown()
+    assert result["type"] == "abort" and result["reason"] == "reauth_successful"
+    flow.async_remove()
+    flow.hass.config_entries.async_schedule_reload.assert_called_once_with("e1")
+
+
+@pytest.mark.asyncio
+async def test_reauth_manual_key_without_listener():
+    from custom_components.enpal_webparser.enpal_api_flow import consume_skip_reload
+
+    flow, entry = _reauth_flow(update_listeners=[])  # setup had failed
+    result = await flow._async_api_psk_done("cd" * 32, new_key=False)
+    assert result["reason"] == "reauth_successful"
+    flow.hass.config_entries.async_schedule_reload.assert_called_once_with("e1")
+    assert consume_skip_reload(flow.hass, "e1") is False
+
+
+@pytest.mark.asyncio
+async def test_update_listener_honours_skip_mark():
+    from custom_components.enpal_webparser import _async_update_listener
+    from custom_components.enpal_webparser.enpal_api_flow import skip_next_reload
+
+    hass = MagicMock()
+    hass.data = {}
+    hass.config_entries.async_reload = AsyncMock()
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    skip_next_reload(hass, "e1")
+    await _async_update_listener(hass, entry)
+    hass.config_entries.async_reload.assert_not_called()
+    await _async_update_listener(hass, entry)
+    hass.config_entries.async_reload.assert_awaited_once_with("e1")
+
+
+# ---------------------------------------------------------------------------
+# Setup choices: translated selectors, "none of these" leads to manual entry
+# ---------------------------------------------------------------------------
+
+def _config_flow():
+    from custom_components.enpal_webparser.config_flow import EnpalConfigFlow
+
+    flow = EnpalConfigFlow()
+    flow.hass = MagicMock()
+    flow.context = {"source": "user"}
+    flow.flow_id = "f1"
+    flow.handler = "enpal_webparser"
+    return flow
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("choice", ["manual", "none"])
+async def test_discovery_manual_choice_opens_url_entry(choice):
+    flow = _config_flow()
+    flow._discovered_devices = ["http://192.168.1.50/deviceMessages"]
+    flow._discovery_done = True
+    result = await flow.async_step_discovery({"discovered_device": choice})
+    assert result["step_id"] == "manual"
+    assert not result.get("errors")
+
+
+@pytest.mark.asyncio
+async def test_choice_lists_use_translation_keys():
+    from homeassistant.helpers.selector import SelectSelector
+
+    flow = _config_flow()
+    result = await flow.async_step_user()
+    selector = result["data_schema"].schema[next(iter(result["data_schema"].schema))]
+    assert isinstance(selector, SelectSelector)
+    assert selector.config["translation_key"] == "setup_mode"
+
+    flow._discovered_devices = ["http://192.168.1.50/deviceMessages"]
+    flow._discovery_done = True
+    result = await flow.async_step_discovery()
+    selector = result["data_schema"].schema[next(iter(result["data_schema"].schema))]
+    assert selector.config["translation_key"] == "discovered_device"
+    assert [o["value"] for o in selector.config["options"]] == [
+        "http://192.168.1.50/deviceMessages", "manual"]
+
+
+@pytest.mark.asyncio
+async def test_wallbox_sources_from_api_client_without_http():
+    from custom_components.enpal_webparser.config_flow import get_wallbox_source_options
+
+    from custom_components.enpal_webparser.api.enpal_api_client import EnpalLocalApiClient
+
+    client = MagicMock(spec=EnpalLocalApiClient)
+    client.sensors.return_value = [
+        {"name": "Status Wallbox Connector 1", "group": "Wallbox"},
+        {"name": "Wallbox: Mode Charge Connector 1", "group": "Wallbox"},
+        {"name": "Inverter: Power DC Total", "group": "Inverter"},
+    ]
+    hass = MagicMock()
+    hass.data = {"enpal_webparser": {"e1": {"api_client": client}}}
+    options = await get_wallbox_source_options(hass, "http://unused/deviceMessages", "e1")
+    assert set(options) == {"auto", "status_wallbox_connector_1", "wallbox_mode_charge_connector_1"}
+
+
+@pytest.mark.asyncio
+async def test_discovery_runs_only_once_per_flow(monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    calls = []
+
+    async def _scan(hass):
+        calls.append(1)
+        return []
+
+    monkeypatch.setattr(config_flow, "quick_discover_enpal_devices", _scan)
+    monkeypatch.setattr(config_flow, "discover_enpal_devices", _scan)
+    flow = _config_flow()
+    result = await flow.async_step_discovery()
+    assert result["errors"] == {"base": "no_devices_found"}
+    assert len(calls) == 2  # quick scan + full scan
+    result = await flow.async_step_discovery({"discovered_device": "manual"})
+    assert result["step_id"] == "manual"
+    assert len(calls) == 2  # no new scan on submit
+
+
+def test_wallbox_source_selector_translates_auto_only():
+    from custom_components.enpal_webparser.config_flow import wallbox_source_selector
+
+    selector = wallbox_source_selector({"auto": "Auto", "status_wallbox_connector_1": "Status Wallbox Connector 1"})
+    assert selector.config["translation_key"] == "wallbox_source"
+    assert selector.config["options"][1] == {"value": "status_wallbox_connector_1",
+                                             "label": "Status Wallbox Connector 1"}
+    for lang in ("en", "de"):
+        data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+        assert data["selector"]["wallbox_source"]["options"]["auto"]
+
+
+# ---------------------------------------------------------------------------
+# Boxes without /deviceMessages, add-on hint
+# ---------------------------------------------------------------------------
+
+async def _status_only_server(with_page: bool):
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    app = web.Application()
+
+    async def _status(request):
+        return web.Response(text="0")
+
+    async def _start_page(request):
+        return web.Response(
+            text="<html><head><title>Smart Energy Manager</title></head><body>"
+                 "<h1 class='bigger-text product-name'>Smart Energy Manager</h1></body></html>",
+            content_type="text/html",
+        )
+
+    app.router.add_get("/api/psk/status", _status)
+    if with_page:
+        app.router.add_get("/", _start_page)
+    server = TestServer(app)
+    await server.start_server()
+    return server
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_page, expected", [(True, (True, False)), (False, (False, True))])
+async def test_detect_box_interfaces(session, monkeypatch, with_page, expected):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    server = await _status_only_server(with_page)
+    try:
+        url = f"http://{server.host}:{server.port}/deviceMessages"
+        assert await config_flow.detect_box_interfaces(MagicMock(), url) == expected
+        assert await config_flow.validate_enpal_url(MagicMock(), url) is True
+    finally:
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_detect_box_interfaces_nothing_there(session, monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    assert await config_flow.detect_box_interfaces(MagicMock(), "http://127.0.0.1:1/deviceMessages") == (False, False)
+
+
+@pytest.mark.asyncio
+async def test_api_only_box_preselects_enpal_api(session, monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    server = await _status_only_server(with_page=False)
+    try:
+        flow = _config_flow()
+        flow.hass.config.language = "de"
+        result = await flow.async_step_configure({"url": f"http://{server.host}:{server.port}"})
+        assert result["step_id"] == "configure"
+        defaults = {str(k): k.default() for k in result["data_schema"].schema if hasattr(k, "default")}
+        assert defaults["data_source"] == "enpal_api"
+    finally:
+        await server.close()
+
+
+@pytest.mark.parametrize("source, shown", [
+    ("websocket", True), ("influxdb", True), ("enpal_api", True), ("html", False), ("auto", False),
+])
+def test_wallbox_addon_hint(source, shown):
+    from custom_components.enpal_webparser.config_flow import get_wallbox_addon_warning
+
+    hass = MagicMock()
+    hass.config.language = "de"
+    text = get_wallbox_addon_warning(hass, {"use_wallbox": True, "data_source": source})
+    assert bool(text) is shown
+    assert not get_wallbox_addon_warning(hass, {"use_wallbox": False, "data_source": source})
+
+
+def test_german_texts_use_informal_address():
+    import re
+
+    data = json.loads((TRANSLATIONS / "de.json").read_text(encoding="utf-8"))
+    formal = []
+
+    def _walk(node, path=""):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                _walk(value, f"{path}/{key}")
+        elif isinstance(node, str) and re.search(r"\b(Sie|Ihr|Ihre|Ihren|Ihrem|Ihrer|Ihnen)\b", node):
+            formal.append(path)
+
+    _walk(data)
+    assert formal == []
+
+
+@pytest.mark.asyncio
+async def test_wallbox_sources_ignore_other_clients(monkeypatch):
+    """Other data sources may keep their client under the same key."""
+    from custom_components.enpal_webparser import config_flow
+
+    class _OtherClient:  # e.g. the WebSocket client, no sensors()
+        pass
+
+    hass = MagicMock()
+    hass.data = {"enpal_webparser": {"e1": {"api_client": _OtherClient()}}}
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda h: MagicMock(
+        get=MagicMock(side_effect=RuntimeError("no network in test"))))
+    options = await config_flow.get_wallbox_source_options(hass, "http://x/deviceMessages", "e1")
+    assert options == {"auto": "Auto-detect (recommended)"}

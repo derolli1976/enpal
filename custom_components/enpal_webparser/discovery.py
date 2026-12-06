@@ -28,7 +28,6 @@ try:
 except ImportError:
     HAS_PSUTIL = False
 
-from bs4 import BeautifulSoup
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -36,8 +35,6 @@ _LOGGER = logging.getLogger(__name__)
 
 # Enpal device identification markers
 DEVICE_MESSAGES_PATH = "/deviceMessages"
-IDENTIFY_TEXT = "Device Messages"
-IDENTIFY_CLASS = "m-3"
 
 
 def get_local_subnets() -> List[ipaddress.IPv4Network]:
@@ -90,43 +87,75 @@ def get_local_subnets() -> List[ipaddress.IPv4Network]:
     return subnets
 
 
+async def _probe_web_page(session, url: str, timeout: int) -> bool:
+    """Whether the URL serves a page of the Enpal Box web interface."""
+    from .utils import is_enpal_web_page
+
+    try:
+        async with session.get(url, timeout=timeout) as response:
+            if response.status != 200:
+                return False
+            html = await response.text()
+    except asyncio.TimeoutError:
+        return False  # Timeout is expected for non-responsive IPs
+    except Exception:
+        return False  # Connection errors are expected during scanning
+    return isinstance(html, str) and is_enpal_web_page(html)
+
+
+async def _probe_psk_status(session, ip: str, timeout: int) -> bool:
+    """Whether the host answers like the PSK status endpoint of the Enpal API.
+
+    The answer is a bare number (seconds the setup window is still open), a
+    weak marker on its own; it is only consulted when the deviceMessages
+    check did not match, e.g. on future firmware without that page.
+    """
+    from .api.enpal_api_client import STATUS_PATH, is_psk_status_answer
+
+    try:
+        async with session.get(f"http://{ip}{STATUS_PATH}", timeout=timeout) as response:
+            if response.status != 200:
+                return False
+            text = await response.text()
+    except asyncio.TimeoutError:
+        return False
+    except Exception:
+        return False
+    return isinstance(text, str) and is_psk_status_answer(text)
+
+
 async def check_enpal_device(hass: HomeAssistant, ip: str, timeout: int = 2) -> Optional[str]:
     """Check if a given IP address hosts an Enpal device.
-    
-    Uses the same detection method as the working reference implementation:
-    Looks for <h1 class="m-3">Device Messages</h1>
-    
+
+    Primary marker is the start page of the box (product name "Smart Energy
+    Manager" or the firmware line). Older firmware is recognised by its
+    deviceMessages page, boxes without web interface by the PSK status
+    endpoint of the Enpal API, which answers with a plain number. The URL
+    keeps its historic form ending in /deviceMessages.
+
     Args:
         hass: Home Assistant instance
         ip: IP address to check
         timeout: Request timeout in seconds (default: 2)
-        
+
     Returns:
         Full URL if Enpal device found, None otherwise
     """
     url = f"http://{ip}{DEVICE_MESSAGES_PATH}"
-    
-    try:
-        session = async_get_clientsession(hass)
-        async with session.get(url, timeout=timeout) as response:
-            if response.status != 200:
-                return None
-            
-            # Parse HTML and look for Enpal-specific markers
-            html = await response.text()
-            soup = BeautifulSoup(html, "html.parser")
-            
-            # Look for <h1 class="m-3">Device Messages</h1>
-            h1 = soup.find("h1", class_=IDENTIFY_CLASS)
-            if h1 and h1.text.strip() == IDENTIFY_TEXT:
-                _LOGGER.info("[Enpal] Found Enpal device at %s", url)
-                return url
-                
-    except asyncio.TimeoutError:
-        pass  # Timeout is expected for non-responsive IPs
-    except Exception:
-        pass  # Connection errors are expected during scanning
-    
+    session = async_get_clientsession(hass)
+
+    for page in (f"http://{ip}/", url):
+        if await _probe_web_page(session, page, timeout):
+            _LOGGER.info("[Enpal] Found Enpal device at %s", page)
+            return url
+
+    if await _probe_psk_status(session, ip, timeout):
+        _LOGGER.info(
+            "[Enpal] Found a device with the Enpal API status endpoint at %s "
+            "(no deviceMessages page)", ip,
+        )
+        return url
+
     return None
 
 

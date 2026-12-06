@@ -172,16 +172,46 @@ def make_id(name: str) -> str:
     return name.strip("_")
 
 
-# Matches the firmware string in the deviceMessages page sidebar, e.g.
-# "Solar Rel. 8.46.4-355926 (21.05.2025)" -> "8.46.4"
+# Matches the firmware string in the sidebar of every page of the box, e.g.
+# "Solar Rel. 8.46.4-355926 (21.05.2025)" -> "8.46.4" (up to ~8.52) or
+# "Smart Energy Manager 8.53.2-1255764 (02.12.2026)" -> "8.53.2" (8.53+).
+# The product name alone (page title, heading) carries no digits and does not
+# match.
 FIRMWARE_VERSION_RE = re.compile(
-    r"Solar\s+Rel\.\s*([0-9]+(?:\.[0-9]+)*)",
+    r"(?:Solar\s+Rel\.|Smart\s+Energy\s+Manager)\s*([0-9]+(?:\.[0-9]+)+)",
     re.IGNORECASE,
 )
 
+# Product name on the start page of the box (title and main heading).
+ENPAL_PRODUCT_NAME = "Smart Energy Manager"
+
+
+def is_enpal_web_page(html: Optional[str]) -> bool:
+    """Whether a page belongs to the web interface of an Enpal Box.
+
+    Recognises the start page (title/heading "Smart Energy Manager"), the
+    firmware line of the sidebar that every page shows, and the heading of
+    the deviceMessages page of older firmware.
+    """
+    if not html:
+        return False
+    if FIRMWARE_VERSION_RE.search(html):
+        return True
+    soup = BeautifulSoup(html, "html.parser")
+    title = soup.title.get_text(strip=True) if soup.title else ""
+    if title == ENPAL_PRODUCT_NAME:
+        return True
+    for heading in soup.find_all("h1"):
+        text = heading.get_text(" ", strip=True)
+        if text == ENPAL_PRODUCT_NAME or (
+            text == "Device Messages" and "m-3" in (heading.get("class") or [])
+        ):
+            return True
+    return False
+
 
 def parse_firmware_version(html: Optional[str]) -> Optional[str]:
-    """Extract the Enpal firmware version from the deviceMessages HTML.
+    """Extract the Enpal firmware version from any page of the box.
 
     Returns the dotted version string (e.g. "8.46.4") or None if not found.
     """
@@ -571,11 +601,15 @@ def add_calculated_current_sensors(sensors: List[Dict[str, Any]]) -> List[Dict[s
         
         if not power_sensor or not voltage_sensor:
             continue
-            
+        # Enpal API mode keeps unavailable readings in the list (value None);
+        # never derive a current from them.
+        if not power_sensor.get("available", True) or not voltage_sensor.get("available", True):
+            continue
+
         try:
-            # Get numeric values as strings, then convert to float
-            power_str = get_numeric_value(power_sensor.get("value", ""))
-            voltage_str = get_numeric_value(voltage_sensor.get("value", ""))
+            # Values are strings in HTML mode and numbers in Enpal API mode.
+            power_str = get_numeric_value(str(power_sensor.get("value", "")))
+            voltage_str = get_numeric_value(str(voltage_sensor.get("value", "")))
             
             if not power_str or not voltage_str:
                 continue

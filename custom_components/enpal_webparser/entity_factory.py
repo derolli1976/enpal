@@ -95,6 +95,14 @@ class EnpalBaseSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity, Restor
             self._attr_state_class = STATE_CLASS_OVERRIDES[sensor_id]
 
     @property
+    def available(self) -> bool:
+        # Enpal API mode flags readings the box reports as missing,
+        # unsupported or not applicable. Those must show "unavailable" and
+        # never fall back to a stale or zero value (phantom spikes in the
+        # Energy dashboard). Other data sources never set the flag.
+        return super().available and self._sensor.get("available", True)
+
+    @property
     def native_value(self):
         value = self._sensor.get("value")
         # Fall back to the value restored from the last Home Assistant run
