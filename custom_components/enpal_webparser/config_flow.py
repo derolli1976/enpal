@@ -389,7 +389,9 @@ async def get_wallbox_source_options(
     options: dict[str, str] = {"auto": "Auto-detect (recommended)"}
     entry_data = hass.data.get(DOMAIN, {}).get(entry_id, {}) if entry_id else {}
     api_client = entry_data.get("api_client") if isinstance(entry_data, dict) else None
-    if api_client is not None:
+    from .api.enpal_api_client import EnpalLocalApiClient
+
+    if isinstance(api_client, EnpalLocalApiClient):
         for sensor in api_client.sensors():
             name = sensor.get("name", "")
             key = make_id(name)
@@ -890,7 +892,9 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
             else:
                 entry_data = self.hass.data.get(DOMAIN, {}).get(self._config_entry.entry_id, {})
                 client = entry_data.get("api_client")
-                if client is None or not client.is_connected():
+                from .api.enpal_api_client import EnpalLocalApiClient
+
+                if not isinstance(client, EnpalLocalApiClient) or not client.is_connected():
                     errors["base"] = "renew_needs_connection"
                 else:
                     try:

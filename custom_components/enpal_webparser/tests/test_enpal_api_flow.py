@@ -349,7 +349,9 @@ async def test_choice_lists_use_translation_keys():
 async def test_wallbox_sources_from_api_client_without_http():
     from custom_components.enpal_webparser.config_flow import get_wallbox_source_options
 
-    client = MagicMock()
+    from custom_components.enpal_webparser.api.enpal_api_client import EnpalLocalApiClient
+
+    client = MagicMock(spec=EnpalLocalApiClient)
     client.sensors.return_value = [
         {"name": "Status Wallbox Connector 1", "group": "Wallbox"},
         {"name": "Wallbox: Mode Charge Connector 1", "group": "Wallbox"},
@@ -490,3 +492,19 @@ def test_german_texts_use_informal_address():
 
     _walk(data)
     assert formal == []
+
+
+@pytest.mark.asyncio
+async def test_wallbox_sources_ignore_other_clients(monkeypatch):
+    """Other data sources may keep their client under the same key."""
+    from custom_components.enpal_webparser import config_flow
+
+    class _OtherClient:  # e.g. the WebSocket client, no sensors()
+        pass
+
+    hass = MagicMock()
+    hass.data = {"enpal_webparser": {"e1": {"api_client": _OtherClient()}}}
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda h: MagicMock(
+        get=MagicMock(side_effect=RuntimeError("no network in test"))))
+    options = await config_flow.get_wallbox_source_options(hass, "http://x/deviceMessages", "e1")
+    assert options == {"auto": "Auto-detect (recommended)"}

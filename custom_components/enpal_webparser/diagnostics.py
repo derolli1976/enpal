@@ -61,8 +61,12 @@ async def async_get_config_entry_diagnostics(
             "options": async_redact_data(dict(entry.options), TO_REDACT),
         },
     }
+    # Only the Enpal API session; other data sources may keep their own
+    # client under the same key.
+    from .api.enpal_api_client import EnpalLocalApiClient
+
     client = entry_data.get("api_client")
-    if client is not None:
+    if isinstance(client, EnpalLocalApiClient):
         result["enpal_api"] = enpal_api_diagnostics(client)
     coordinator = hass.data.get(DOMAIN, {}).get("coordinator")
     if coordinator is not None and coordinator.data:
