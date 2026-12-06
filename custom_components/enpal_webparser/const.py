@@ -36,6 +36,15 @@ WEBSOCKET_MIN_FIRMWARE = (8, 50)
 # switches the entry to WebSocket mode.
 HTML_MODE_BROKEN_FIRMWARE = (8, 51)
 
+# --- Enpal API (official local interface, beta) ---
+DATA_SOURCE_ENPAL_API = "enpal_api"
+# Key of the pre-shared key in entry.data (hex, 64 digits). Never in options,
+# never logged.
+CONF_PSK = "psk"
+# Consecutive handshake failures (connection dropped during the handshake or
+# 404 = no PSK set up) before Home Assistant asks for a new PSK (reauth).
+ENPAL_API_AUTH_FAILURE_THRESHOLD = 3
+
 DEFAULT_GROUPS = [
     "Wallbox",
     "Battery",

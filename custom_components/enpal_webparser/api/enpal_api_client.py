@@ -470,6 +470,22 @@ class EnpalLocalApiClient(EnpalApiClient):
                             self._host, self._connect_wait)
         return self._connected
 
+    async def wait_until_settled(self, max_auth_failures: int, timeout: float) -> bool:
+        """Wait until connected or ``max_auth_failures`` handshakes failed.
+
+        A single dropped handshake can also be a network hiccup; waiting for
+        a repetition avoids asking the user for a new PSK too early.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while loop.time() < deadline:
+            if self._connected or self.auth_failures >= max_auth_failures:
+                break
+            if self.last_error is not None and not isinstance(self.last_error, AUTH_ERRORS):
+                break
+            await asyncio.sleep(0.1)
+        return self._connected
+
     async def fetch_data(self) -> Dict:
         if not self._ever_ready:
             raise RuntimeError("No data from the Enpal API yet")

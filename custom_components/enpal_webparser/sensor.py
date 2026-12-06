@@ -25,6 +25,7 @@ from bs4 import BeautifulSoup
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity import EntityCategory
@@ -48,13 +49,21 @@ from .utils import (
     parse_enpal_html_sensors
 )
 
-from .api import EnpalWebSocketClient, EnpalHtmlClient, EnpalInfluxClient, EnpalApiClient
+from .api import (
+    EnpalApiClient,
+    EnpalHtmlClient,
+    EnpalInfluxClient,
+    EnpalLocalApiClient,
+    EnpalWebSocketClient,
+)
 
 from .const import (
     DEFAULT_INTERVAL,
     DEFAULT_TIMEOUT,
+    DATA_SOURCE_ENPAL_API,
     DEFAULT_URL,
     DOMAIN,
+    ENPAL_API_AUTH_FAILURE_THRESHOLD,
     HTML_MODE_BROKEN_FIRMWARE,
     WALLBOX_MODE_SOURCE_CANDIDATES,
     WALLBOX_STATUS_SOURCE_CANDIDATES,
@@ -166,7 +175,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     api_client: EnpalApiClient
     base_url = url.replace("/deviceMessages", "").rstrip("/")
     
-    if data_source == "websocket":
+    entry_api_client = hass.data.get(DOMAIN, {}).get(entry.entry_id, {}).get("api_client")
+    if data_source == DATA_SOURCE_ENPAL_API and entry_api_client is not None:
+        # Created and connected in __init__.py, shared with the wallbox.
+        _LOGGER.info("[Enpal] Using Enpal API client (push mode, beta)")
+        api_client = entry_api_client
+        ir.async_delete_issue(hass, DOMAIN, _html_mode_issue_id(entry))
+    elif data_source == "websocket":
         _LOGGER.info("[Enpal] Using WebSocket client (push mode)")
         api_client = EnpalWebSocketClient(base_url, groups=groups, excluded_groups=excluded_groups)
         # Entry may have just been switched away from HTML mode via the repair flow.
@@ -190,6 +205,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     async def async_update_data():
         nonlocal last_successful_data
         try:
+            # Enpal API: a PSK that keeps failing must not end in silently
+            # unavailable entities; let Home Assistant ask for a new one.
+            if (
+                isinstance(api_client, EnpalLocalApiClient)
+                and api_client.auth_failures >= ENPAL_API_AUTH_FAILURE_THRESHOLD
+            ):
+                _LOGGER.error(
+                    "[Enpal API] Handshake failed %d times in a row; the PSK is "
+                    "probably no longer valid. Asking for a new one.",
+                    api_client.auth_failures,
+                )
+                await api_client.close()
+                raise ConfigEntryAuthFailed("Enpal API PSK rejected")
+
             # Connect if not already connected
             if not api_client.is_connected():
                 connected = await api_client.connect()
@@ -208,6 +237,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
             return sensors
 
+        except ConfigEntryAuthFailed:
+            raise
         except Exception as e:
             if last_successful_data:
                 _LOGGER.warning("[Enpal] Error during update, using last known good values: %s", e)
@@ -230,10 +261,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     coordinator.api_client = api_client
 
     # Register push callback for WebSocket client
-    if data_source == "websocket" and isinstance(api_client, EnpalWebSocketClient):
+    if isinstance(api_client, (EnpalWebSocketClient, EnpalLocalApiClient)):
         async def _on_push_data(result: dict) -> None:
             """Apply WebSocket push data without resetting the poll timer.
 
+            Used by the WebSocket client and the Enpal API client.
             ``coordinator.async_set_updated_data`` reschedules the coordinator's
             interval refresh on every call.  WebSocket pushes arrive every few
             seconds, so using it here would perpetually reset the timer and the

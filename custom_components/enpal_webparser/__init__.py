@@ -21,13 +21,19 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
-from .const import DOMAIN
+from .const import (
+    CONF_PSK,
+    DATA_SOURCE_ENPAL_API,
+    DOMAIN,
+)
 from .devices import async_setup_devices
-from .wallbox_api import WallboxApiClient
+from .utils import excluded_groups_from_options
+from .wallbox_api import EnpalApiWallboxClient, WallboxApiClient
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -38,6 +44,44 @@ def _get_enpal_base_url(options: dict) -> str:
     """Derive the Enpal Box base URL from the configured deviceMessages URL."""
     url = options.get("url", "")
     return url.replace("/deviceMessages", "").rstrip("/")
+
+
+async def _async_start_enpal_api(hass: HomeAssistant, entry: ConfigEntry):
+    """Create the Enpal API client and wait for its first snapshot.
+
+    Raises ConfigEntryAuthFailed (Home Assistant then asks for a new PSK)
+    when the handshake keeps failing or no PSK is set up on the box, and
+    ConfigEntryNotReady when the box is merely not reachable.
+    """
+    from .api.enpal_api_client import AUTH_ERRORS, EnpalLocalApiClient, parse_psk
+    from .enpal_api_keys import make_key_tracker
+
+    try:
+        psk = parse_psk(entry.data.get(CONF_PSK, ""))
+    except ValueError:
+        raise ConfigEntryAuthFailed("No valid PSK for the Enpal API configured") from None
+
+    client = EnpalLocalApiClient(
+        async_get_clientsession(hass),
+        _get_enpal_base_url(entry.options),
+        psk,
+        excluded_groups=excluded_groups_from_options(entry.options),
+        on_keys=make_key_tracker(hass, entry.entry_id),
+    )
+    connected = await client.connect()
+    if not connected:
+        connected = await client.wait_until_settled(
+            max_auth_failures=2, timeout=15
+        )
+    if not connected:
+        error = client.last_error
+        await client.close()
+        if isinstance(error, AUTH_ERRORS):
+            raise ConfigEntryAuthFailed(
+                "The Enpal Box rejects the PSK or has none set up"
+            )
+        raise ConfigEntryNotReady(f"Enpal API not reachable: {error}")
+    return client
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -77,12 +121,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "main_device_id": main_device_id,
     }
 
+    data_source = entry.options.get("data_source", "html")
+    api_client = None
+    if data_source == DATA_SOURCE_ENPAL_API:
+        api_client = await _async_start_enpal_api(hass, entry)
+        entry_data["api_client"] = api_client
+
     # Create shared wallbox client for all wallbox platforms
     if use_wallbox:
-        data_source = entry.options.get("data_source", "html")
         enpal_base_url = _get_enpal_base_url(entry.options)
 
-        if data_source in ("websocket", "influxdb"):
+        if api_client is not None:
+            # Enpal API: control runs over the same encrypted session.
+            wallbox_client = EnpalApiWallboxClient(hass, api_client)
+            _LOGGER.info("[Enpal] Wallbox controlled through the Enpal API")
+        elif data_source in ("websocket", "influxdb"):
             # Native Blazor mode: connect directly to Enpal Box /wallbox page.
             # InfluxDB mode also controls the wallbox natively - the database
             # only provides sensor values, not control.
@@ -116,8 +169,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     try:
         await hass.config_entries.async_forward_entry_setups(entry, platforms)
+    except ConfigEntryAuthFailed:
+        if api_client is not None:
+            await api_client.close()
+        raise
     except Exception as e:
         _LOGGER.exception("[Enpal] Failed to set up entry platforms: %s", e)
+        if api_client is not None:
+            await api_client.close()
         raise ConfigEntryNotReady(f"Error setting up entry: {e}")
 
     # Reload integration when options change (e.g. wallbox enabled/disabled)
@@ -156,6 +215,15 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         except Exception as e:
             _LOGGER.warning("[Enpal] Error closing API client: %s", e)
 
+    # Enpal API session of this entry (may also be the coordinator's client;
+    # closing twice is harmless).
+    api_client = entry_data.get("api_client")
+    if api_client is not None:
+        try:
+            await api_client.close()
+        except Exception as e:
+            _LOGGER.warning("[Enpal] Error closing Enpal API client: %s", e)
+
     platforms = entry_data.get("platforms", [])
     _LOGGER.debug("[Enpal] Unloading platforms: %s", platforms)
 
@@ -168,3 +236,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         _LOGGER.warning("[Enpal] Failed to unload entry %s", entry.entry_id)
 
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Drop the stored Enpal API key list of a removed entry."""
+    from .enpal_api_keys import async_remove_key_store
+
+    await async_remove_key_store(hass, entry.entry_id)
