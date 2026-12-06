@@ -85,13 +85,17 @@ class MockEnpalBox:
 
     # -- lifecycle --------------------------------------------------------
 
-    async def start(self) -> "MockEnpalBox":
+    async def start(self, port: Optional[int] = None, setup_app=None,
+                    host: str = "127.0.0.1") -> "MockEnpalBox":
+        """Start the server; ``setup_app(app)`` may add routes (e.g. test controls)."""
         app = web.Application()
         app.router.add_get("/api/psk/status", self._status)
         app.router.add_get("/api/psk/enrol", self._enrol)
         app.router.add_get("/api/custom/session", self._session)
         app.router.add_get("/deviceMessages", self._device_messages)
-        self._server = TestServer(app)
+        if setup_app is not None:
+            setup_app(app)
+        self._server = TestServer(app, host=host, port=port) if port else TestServer(app, host=host)
         await self._server.start_server()
         return self
 

@@ -39,7 +39,7 @@ from .api.enpal_api_client import (
     parse_psk,
     psk_status,
 )
-from .const import CONF_PSK
+from .const import CONF_PSK, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -181,3 +181,20 @@ class EnpalApiPskFlowMixin:
 
 def entry_data_with_psk(data: Dict[str, Any], psk_hex: str) -> Dict[str, Any]:
     return {**data, CONF_PSK: psk_hex}
+
+
+_SKIP_RELOAD = "skip_reload_entry_ids"
+
+
+def skip_next_reload(hass, entry_id: str) -> None:
+    """Let the update listener skip the reload of the next entry update."""
+    hass.data.setdefault(DOMAIN, {}).setdefault(_SKIP_RELOAD, set()).add(entry_id)
+
+
+def consume_skip_reload(hass, entry_id: str) -> bool:
+    """Whether a reload was to be skipped (the mark is removed)."""
+    marks = hass.data.get(DOMAIN, {}).get(_SKIP_RELOAD)
+    if marks and entry_id in marks:
+        marks.discard(entry_id)
+        return True
+    return False

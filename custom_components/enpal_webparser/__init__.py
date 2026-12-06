@@ -188,6 +188,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Reload integration when options change."""
+    from .enpal_api_flow import consume_skip_reload
+
+    if consume_skip_reload(hass, entry.entry_id):
+        # A reauth flow stored a new PSK and reloads when it ends.
+        _LOGGER.debug("[Enpal] Entry updated by a running reauth flow, reload deferred")
+        return
     _LOGGER.info("[Enpal] Options changed, reloading integration")
     await hass.config_entries.async_reload(entry.entry_id)
 

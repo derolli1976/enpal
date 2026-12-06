@@ -30,7 +30,12 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api.enpal_api_client import EnpalApiError, host_from_url
 from .discovery import discover_enpal_devices, quick_discover_enpal_devices
-from .enpal_api_flow import EnpalApiPskFlowMixin, entry_data_with_psk
+from .enpal_api_flow import (
+    EnpalApiPskFlowMixin,
+    consume_skip_reload,
+    entry_data_with_psk,
+    skip_next_reload,
+)
 from .wallbox_api import WallboxApiClient
 from .utils import (
     excluded_groups_from_options,
@@ -525,6 +530,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         self._discovered_devices = []
         self._discovery_running = False
         self._pending_options: dict[str, Any] | None = None
+        self._reload_on_remove: str | None = None
 
     # -- Enpal API PSK (setup and reauth) -------------------------------
 
@@ -543,22 +549,36 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             description_placeholders={"host": self._api_host or ""},
         )
 
+    def _store_psk_without_reload(self, entry, psk_hex: str) -> None:
+        """Persist the key at once; a loaded entry's listener must not reload.
+
+        Reloading aborts every reauth flow of the entry (the new key would
+        never be shown), so this flow reloads exactly once when it ends.
+        """
+        if entry.data.get(CONF_PSK) == psk_hex:
+            return
+        if entry.update_listeners:
+            skip_next_reload(self.hass, entry.entry_id)
+        self.hass.config_entries.async_update_entry(
+            entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
+        )
+
+    def _finish_reauth(self, entry):
+        consume_skip_reload(self.hass, entry.entry_id)
+        self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason="reauth_successful")
+
     async def _async_api_psk_done(self, psk_hex: str, new_key: bool):
         if self.source == config_entries.SOURCE_REAUTH:
             entry = self._get_reauth_entry()
+            self._store_psk_without_reload(entry, psk_hex)
             if new_key:
-                # Store at once: the old key is invalid from now on.
-                self.hass.config_entries.async_update_entry(
-                    entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
-                )
-                # Reload right away: after a failed setup there is no update
-                # listener, and the dialog below may simply be closed.
-                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                # Show the new key first; async_remove() reloads if the
+                # dialog is closed instead of submitted.
+                self._reload_on_remove = entry.entry_id
                 self._api_shown_psk = psk_hex
                 return await self.async_step_api_psk_show()
-            return self.async_update_reload_and_abort(
-                entry, data_updates={CONF_PSK: psk_hex}, reason="reauth_successful"
-            )
+            return self._finish_reauth(entry)
 
         data = {"use_options_flow": True, CONF_PSK: psk_hex}
         if new_key:
@@ -576,9 +596,19 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         )
 
     async def _async_api_psk_shown(self):
-        return self.async_update_reload_and_abort(
-            self._get_reauth_entry(), reason="reauth_successful"
-        )
+        self._reload_on_remove = None
+        return self._finish_reauth(self._get_reauth_entry())
+
+    @callback
+    def async_remove(self) -> None:
+        """The flow ended without its last step (e.g. dialog closed).
+
+        A newly generated key is already stored; reload so it is used.
+        """
+        if self._reload_on_remove:
+            consume_skip_reload(self.hass, self._reload_on_remove)
+            self.hass.config_entries.async_schedule_reload(self._reload_on_remove)
+            self._reload_on_remove = None
 
     async def async_step_user(self, user_input=None):
         """Handle the initial step - choose between manual and auto-discovery."""
