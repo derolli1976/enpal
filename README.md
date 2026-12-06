@@ -20,6 +20,10 @@ Eine Home Assistant Custom Integration zur lokalen Überwachung von Enpal Solara
 
 ---
 
+## 🧪 Beta 3.4.0b1: Enpal API
+
+Die Beta unterstützt als zusätzliche Datenquelle die neue offizielle lokale Schnittstelle von Enpal ("Enpal API (Beta)"). Sie braucht eine Firmware der Enpal Box, die diese Schnittstelle bereits anbietet. Die bisherigen Datenquellen bleiben unverändert. Details im Abschnitt [Enpal API (Beta)](#enpal-api-beta) und in den [Release Notes 3.4.0b1](docs/RELEASE_NOTES_3.4.0b1.md).
+
 ## 🆕 Neu in Version 3.3.0
 
 Die Integration legt jetzt **eigene Geräte** für Wechselrichter, Batterie, Wallbox, Wärmepumpe und Stromsensor an (Issue #192). Sie hängen als "Verbunden über Enpal Box" am Hauptgerät und lassen sich jeweils einem eigenen Bereich zuordnen, z. B. die Wallbox der Garage. Details im Abschnitt [Geräte und Bereiche](#geräte-und-bereiche).
@@ -167,7 +171,7 @@ Die Integration funktioniert **nur**, wenn die Enpal Box eine lokale Weboberflä
 
 ## 🔀 Datenquellen: WebSocket, HTML oder InfluxDB
 
-Die Integration kennt drei Wege, um Daten von der Enpal Box zu lesen. Die Auswahl triffst du im Setup-Assistenten unter **Datenquelle**.
+Die Integration kennt drei Wege, um Daten von der Enpal Box zu lesen, dazu als Beta die neue Enpal API. Die Auswahl triffst du im Setup-Assistenten unter **Datenquelle**.
 
 ### WebSocket-Modus (Echtzeit, Firmware 8.50)
 Die Integration nutzt die native Schnittstelle der Enpal Box. Das ist dieselbe Technik, die auch die Weboberfläche intern verwendet.
@@ -195,11 +199,29 @@ Auf der Enpal Box läuft eine InfluxDB, in die die Box ihre Messwerte schreibt. 
 
 **Einrichtung:** Wähle im Setup oder in den Optionen die Datenquelle "InfluxDB". Nach dem Speichern erscheinen die Eingabefelder für Token, Organisation und Bucket. Die Integration prüft die Verbindung beim Speichern.
 
+### Enpal API (Beta)
+Enpal stellt eine offizielle lokale Schnittstelle bereit. Sie ist verschlüsselt und mit einem Schlüssel (PSK) geschützt, den die Enpal Box selbst erzeugt. **Voraussetzung ist eine Firmware der Enpal Box, die die Schnittstelle bereits anbietet.** Ältere Firmware meldet im Setup "Die Enpal Box bietet die Enpal API nicht an".
+
+- Messwerte kommen per Push, etwa alle 5 Sekunden, ohne Webseiten-Parsing.
+- Gleiche Entity-IDs wie im WebSocket-Modus (Firmware 8.51). Historie, Statistiken und Automationen bleiben erhalten.
+- Fehlt ein Messwert an der Box, wird die Entität `unavailable` statt einen Ersatzwert (z. B. 0) zu melden.
+- Die Wallbox (Start, Stopp, Lademodus) wird über dieselbe Verbindung gesteuert. Fehler der Box erscheinen als Meldung in der Oberfläche.
+
+**Schlüssel einrichten:** Wähle im Setup oder in den Optionen die Datenquelle "Enpal API (Beta)". Danach gibt es zwei Wege:
+
+1. **Neuen Schlüssel von der Box holen:** Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus. Schalte die Enpal Box über ihre eingebaute Sicherung aus, warte 5 bis 10 Minuten, schalte sie wieder ein und fahre innerhalb von 10 Minuten im Assistenten fort. Der Assistent zeigt die verbleibende Zeit an.
+2. **Vorhandenen Schlüssel eingeben:** Wenn ein anderes Programm (z. B. evcc oder ioBroker) die Schnittstelle schon nutzt, kannst du dessen Schlüssel (64 Hex-Zeichen) übernehmen.
+
+> ⚠️ Es gibt nur **einen** Schlüssel für alle Programme. Jeder neu angeforderte oder erneuerte Schlüssel macht den bisherigen ungültig. Andere Programme brauchen dann den neuen Schlüssel. Die Integration zeigt einen neuen Schlüssel deshalb einmal an. Danach steht er nirgends mehr im Klartext, auch nicht im Log oder in der Diagnose.
+
+Lehnt die Box den Schlüssel später ab (z. B. weil ein anderes Programm ihn erneuert hat), meldet Home Assistant "Neu-Authentifizierung erforderlich" und führt durch die Einrichtung. In den Optionen kann der Schlüssel neu eingerichtet oder erneuert werden.
+
 ### Auswahl der Datenquelle
-- **Auto-detect (empfohlen):** Prüft, ob WebSocket verfügbar ist, und fällt im Zweifel auf HTML-Polling zurück. InfluxDB wird nie automatisch gewählt.
+- **Auto-detect (empfohlen):** Prüft, ob WebSocket verfügbar ist, und fällt im Zweifel auf HTML-Polling zurück. InfluxDB und die Enpal API werden nie automatisch gewählt.
 - **WebSocket (Echtzeit):** Erzwingt die WebSocket-Verbindung.
 - **HTML-Polling (Legacy):** Erzwingt die bisherige Methode.
 - **InfluxDB (Experte):** Liest direkt aus der Datenbank der Box. Erfordert den Zugriffstoken von Enpal.
+- **Enpal API (Beta):** Offizielle lokale Schnittstelle von Enpal. Erfordert eine passende Firmware und einen Schlüssel (siehe oben).
 
 ---
 

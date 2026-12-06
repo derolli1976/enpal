@@ -46,7 +46,8 @@ ENROL_PATH = "/api/psk/enrol"
 SESSION_PATH = "/api/custom/session"
 
 PSK_LENGTH = 32
-# Noise limit of 65535 bytes minus the 16 byte authentication tag.
+# Largest plaintext per message: a Noise message holds at most 65535 bytes,
+# 16 of which are taken by the authentication tag.
 MAX_PLAINTEXT = 65519
 # Upper bound of the enrolment window in seconds.
 MAX_ENROL_WINDOW = 600
