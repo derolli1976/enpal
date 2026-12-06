@@ -19,3 +19,6 @@ poc/*
 build/
 dist/
 *.spec
+
+# Local notes (e.g. findings on unpublished vendor specs) - never commit
+.local/
