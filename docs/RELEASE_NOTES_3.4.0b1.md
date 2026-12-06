@@ -37,6 +37,14 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 - **DC-Energiezähler:** Fehlt die DC-Leistung kurzzeitig, zählt der berechnete Zähler für die Lücke nichts hinzu, statt die ganze Lücke mit dem nächsten Wert hochzurechnen.
 - **Test-Werkzeug:** `scripts/enpal_api_cli.py` liest Status, Schlüssel, Messwerte und den Datenstrom einer echten Box aus und vergleicht die Entity-IDs mit dem HTML-Modus.
 
+## 🛠️ Verbesserungen für alle Datenquellen
+
+- **Sprache im Assistenten:** Einrichtungsmethode, gefundene Geräte, Datenquelle und die Auswahl der Wallbox-Sensoren erscheinen jetzt in der Sprache des Benutzers. Bisher richteten sie sich nach der Systemsprache. Das Feld "Datenquelle" hat jetzt eine Beschriftung.
+- **Discovery:** "Keines davon" führt jetzt zur manuellen Eingabe statt zu einer Fehlermeldung. Der Netzwerk-Scan läuft nur noch einmal und startet beim Bestätigen nicht erneut.
+- **Weniger Log-Einträge:** Die Liste aller Sensoren steht nur noch im Debug-Log. Bisher löste sie bei jedem Laden die Home-Assistant-Warnung "logging too frequently" aus.
+- **Home Assistant 2026.12:** Keine Deprecation-Warnungen mehr zu `DeviceInfo`.
+- **Stabilität beim Neuladen:** Der tägliche DC-Energiesensor, der Wallbox-Schalter und die Moduswahl hängen nach einem Neuladen nicht mehr mit alten Instanzen an Zustandsänderungen. Ein Fehler beim Entfernen der Integration ist behoben.
+
 ## 🧪 Bekannte Einschränkungen der Beta
 
 - Getestet gegen einen nachgebauten Server; Rückmeldungen von echten Boxen sind sehr willkommen.
