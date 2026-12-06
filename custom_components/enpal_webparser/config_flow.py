@@ -28,7 +28,9 @@ from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .api.enpal_api_client import EnpalApiError, host_from_url
 from .discovery import discover_enpal_devices, quick_discover_enpal_devices
+from .enpal_api_flow import EnpalApiPskFlowMixin, entry_data_with_psk
 from .wallbox_api import WallboxApiClient
 from .utils import (
     excluded_groups_from_options,
@@ -38,6 +40,8 @@ from .utils import (
     parse_firmware_version,
 )
 from .const import (
+    CONF_PSK,
+    DATA_SOURCE_ENPAL_API,
     DEFAULT_GROUPS,
     DEFAULT_INTERVAL,
     DEFAULT_TIMEOUT,
@@ -50,6 +54,23 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+# Data source choices of the setup and options forms. "auto" never picks the
+# Enpal API while it is in beta.
+DATA_SOURCE_CHOICES = {
+    "auto": "Auto-detect (recommended)",
+    "websocket": "WebSocket (real-time)",
+    "html": "HTML polling (legacy)",
+    "influxdb": "InfluxDB (expert, token required)",
+    DATA_SOURCE_ENPAL_API: "Enpal API (Beta)",
+}
+
+# Option keys whose values must never reach the log.
+_SECRET_OPTION_KEYS = {"influx_token", CONF_PSK, "api_psk"}
+
+
+def redact_options(values: dict[str, Any]) -> dict[str, Any]:
+    return {k: ("**REDACTED**" if k in _SECRET_OPTION_KEYS and v else v) for k, v in values.items()}
 
 
 def is_valid_enpal_url_format(url: str) -> bool:
@@ -114,12 +135,9 @@ def get_configure_step_schema(config: dict[str, Any]) -> vol.Schema:
         vol.Required("timeout", default=cast(Any, config["timeout"])): vol.All(int, vol.Range(min=10, max=120)),
         vol.Optional("groups", default=cast(Any, config["groups"])): cv.multi_select(DEFAULT_GROUPS),
         vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
-        vol.Optional("data_source", default=cast(Any, config["data_source"])): vol.In({
-            "auto": "Auto-detect (recommended)",
-            "websocket": "WebSocket (real-time)",
-            "html": "HTML polling (legacy)",
-            "influxdb": "InfluxDB (expert, token required)",
-        }),
+        vol.Optional("data_source", default=cast(Any, config["data_source"])): vol.In(
+            DATA_SOURCE_CHOICES
+        ),
     }
     if config.get("data_source") == "influxdb" or config.get("influx_token"):
         schema[vol.Optional(
@@ -312,19 +330,20 @@ async def get_wallbox_source_options(hass, url: str) -> dict[str, str]:
     return options
 
 
-def get_form_schema(config: dict[str, Any], wallbox_sources: dict[str, str] | None = None) -> vol.Schema:
+def get_form_schema(
+    config: dict[str, Any],
+    wallbox_sources: dict[str, str] | None = None,
+    psk_actions: dict[str, str] | None = None,
+) -> vol.Schema:
     schema: dict[Any, Any] = {
         vol.Required("url", default=cast(Any, config["url"])): str,
         vol.Required("interval", default=cast(Any, config["interval"])): int,
         vol.Required("timeout", default=cast(Any, config["timeout"])): vol.All(int, vol.Range(min=10, max=120)),
         vol.Optional("groups", default=cast(Any, config["groups"])): cv.multi_select(DEFAULT_GROUPS),
         vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
-        vol.Optional("data_source", default=cast(Any, config["data_source"])): vol.In({
-            "auto": "Auto-detect (recommended)",
-            "websocket": "WebSocket (real-time)",
-            "html": "HTML polling (legacy)",
-            "influxdb": "InfluxDB (expert, token required)",
-        }),
+        vol.Optional("data_source", default=cast(Any, config["data_source"])): vol.In(
+            DATA_SOURCE_CHOICES
+        ),
     }
 
     # InfluxDB credentials: only shown once the expert data source is selected
@@ -353,6 +372,10 @@ def get_form_schema(config: dict[str, Any], wallbox_sources: dict[str, str] | No
             "wallbox_status_source",
             default=cast(Any, config.get("wallbox_status_source", "auto")),
         )] = vol.In(wallbox_sources)
+
+    # Enpal API with a stored PSK: offer to set it up again or renew it.
+    if psk_actions:
+        schema[vol.Optional("api_psk_action", default="keep")] = vol.In(psk_actions)
 
     return vol.Schema(schema)
 
@@ -448,6 +471,18 @@ def get_localized_options(hass, key: str) -> dict[str, str]:
                 "none": "Keines davon - URL manuell eingeben",
             },
         },
+        "api_psk_action": {
+            "en": {
+                "keep": "Keep the PSK",
+                "setup": "Set up the PSK again (new key from the box or enter one)",
+                "renew": "Renew the PSK (locks out all other clients)",
+            },
+            "de": {
+                "keep": "PSK beibehalten",
+                "setup": "PSK neu einrichten (neuer Schlüssel von der Box oder eingeben)",
+                "renew": "PSK erneuern (sperrt alle anderen Clients aus)",
+            },
+        },
         "no_devices": {
             "en": {
                 "manual": "No devices found - Enter URL manually",
@@ -462,7 +497,26 @@ def get_localized_options(hass, key: str) -> dict[str, str]:
     return translations.get(key, {}).get(language, translations[key]["en"])
 
 
-class EnpalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
+def build_entry_options(url: str, user_input: dict[str, Any], data_source: str) -> dict[str, Any]:
+    """Options of a new config entry from the configure step."""
+    return {
+        "url": url,
+        "interval": user_input["interval"],
+        "timeout": user_input.get("timeout", DEFAULT_TIMEOUT),
+        "groups": user_input.get("groups", DEFAULT_GROUPS),
+        "excluded_groups": [
+            g for g in DEFAULT_GROUPS
+            if g not in user_input.get("groups", DEFAULT_GROUPS)
+        ],
+        "use_wallbox": user_input.get("use_wallbox", False),
+        "data_source": data_source,
+        "influx_token": user_input.get("influx_token", ""),
+        "influx_org": user_input.get("influx_org", "enpal"),
+        "influx_bucket": user_input.get("influx_bucket", "solar"),
+    }
+
+
+class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     def __init__(self):
@@ -470,6 +524,58 @@ class EnpalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         super().__init__()
         self._discovered_devices = []
         self._discovery_running = False
+        self._pending_options: dict[str, Any] | None = None
+
+    # -- Enpal API PSK (setup and reauth) -------------------------------
+
+    async def async_step_reauth(self, entry_data):
+        """The box rejects the stored PSK (or has none set up)."""
+        entry = self._get_reauth_entry()
+        self._api_host = host_from_url(entry.options.get("url", DEFAULT_URL))
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None):
+        if user_input is not None:
+            return await self.async_step_api_psk()
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({}),
+            description_placeholders={"host": self._api_host or ""},
+        )
+
+    async def _async_api_psk_done(self, psk_hex: str, new_key: bool):
+        if self.source == config_entries.SOURCE_REAUTH:
+            entry = self._get_reauth_entry()
+            if new_key:
+                # Store at once: the old key is invalid from now on.
+                self.hass.config_entries.async_update_entry(
+                    entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
+                )
+                self._api_shown_psk = psk_hex
+                return await self.async_step_api_psk_show()
+            return self.async_update_reload_and_abort(
+                entry, data_updates={CONF_PSK: psk_hex}, reason="reauth_successful"
+            )
+
+        data = {"use_options_flow": True, CONF_PSK: psk_hex}
+        if new_key:
+            # Shown once in the success dialog so other clients (evcc,
+            # ioBroker, ...) can be updated; the entry already holds it.
+            return self.async_create_entry(
+                title="Enpal Box",
+                data=data,
+                options=self._pending_options or {},
+                description="enpal_api_new_psk",
+                description_placeholders={"psk": psk_hex},
+            )
+        return self.async_create_entry(
+            title="Enpal Box", data=data, options=self._pending_options or {}
+        )
+
+    async def _async_api_psk_shown(self):
+        return self.async_update_reload_and_abort(
+            self._get_reauth_entry(), reason="reauth_successful"
+        )
 
     async def async_step_user(self, user_input=None):
         """Handle the initial step - choose between manual and auto-discovery."""
@@ -627,6 +733,13 @@ class EnpalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 error = await validate_influx_settings(self.hass, self._url, user_input)
                 if error:
                     errors["data_source"] = error
+            elif data_source == DATA_SOURCE_ENPAL_API:
+                # The PSK steps follow; the entry is created at their end.
+                await self.async_set_unique_id(self._url)
+                self._abort_if_unique_id_configured()
+                self._pending_options = build_entry_options(self._url, user_input, data_source)
+                self._api_host = host_from_url(self._url)
+                return await self.async_step_api_psk()
 
             # Validate wallbox addon if HTML mode + wallbox enabled
             if user_input.get("use_wallbox", False) and data_source == "html":
@@ -642,21 +755,7 @@ class EnpalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(
                     title="Enpal Box",
                     data={"use_options_flow": True},
-                    options={
-                        "url": self._url,
-                        "interval": user_input["interval"],
-                        "timeout": user_input.get("timeout", DEFAULT_TIMEOUT),
-                        "groups": user_input.get("groups", DEFAULT_GROUPS),
-                        "excluded_groups": [
-                            g for g in DEFAULT_GROUPS
-                            if g not in user_input.get("groups", DEFAULT_GROUPS)
-                        ],
-                        "use_wallbox": user_input.get("use_wallbox", False),
-                        "data_source": data_source,
-                        "influx_token": user_input.get("influx_token", ""),
-                        "influx_org": user_input.get("influx_org", "enpal"),
-                        "influx_bucket": user_input.get("influx_bucket", "solar"),
-                    },
+                    options=build_entry_options(self._url, user_input, data_source),
                 )
             
             config.update(user_input)
@@ -685,19 +784,72 @@ class EnpalConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return EnpalOptionsFlowHandler(config_entry)
 
 
-class EnpalOptionsFlowHandler(config_entries.OptionsFlow):
+class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
     def __init__(self, config_entry):
         self._config_entry = config_entry
+        self._pending_options: dict[str, Any] = {}
+
+    # -- Enpal API PSK ---------------------------------------------------
+
+    async def _async_api_psk_done(self, psk_hex: str, new_key: bool):
+        # Store at once: after an enrolment or renewal the old key is invalid,
+        # the key must not get lost if the dialog is closed now.
+        entry = self._config_entry
+        self.hass.config_entries.async_update_entry(
+            entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
+        )
+        if new_key:
+            self._api_shown_psk = psk_hex
+            return await self.async_step_api_psk_show()
+        return self.async_create_entry(title="", data=self._pending_options)
+
+    async def _async_api_psk_shown(self):
+        return self.async_create_entry(title="", data=self._pending_options)
+
+    async def async_step_api_psk_renew(self, user_input=None):
+        """Let the box generate a new PSK (all other clients are locked out)."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if not user_input.get("confirm"):
+                errors["confirm"] = "renew_not_confirmed"
+            else:
+                entry_data = self.hass.data.get(DOMAIN, {}).get(self._config_entry.entry_id, {})
+                client = entry_data.get("api_client")
+                if client is None or not client.is_connected():
+                    errors["base"] = "renew_needs_connection"
+                else:
+                    try:
+                        psk_hex = await client.renew_psk()
+                    except EnpalApiError as err:
+                        _LOGGER.warning("[Enpal API] PSK renewal failed: %s", err)
+                        errors["base"] = "renew_failed"
+                    else:
+                        return await self._async_api_psk_done(psk_hex, new_key=True)
+        return self.async_show_form(
+            step_id="api_psk_renew",
+            data_schema=vol.Schema({vol.Required("confirm", default=False): bool}),
+            errors=errors,
+        )
 
     async def async_step_init(self, user_input=None):
         _LOGGER.info("[Enpal] OptionsFlow started")
         config = get_default_config(dict(self._config_entry.options))
         errors: dict[str, str] = {}
 
+        has_psk = bool(self._config_entry.data.get(CONF_PSK))
+
         if user_input:
-            _LOGGER.debug("[Enpal] OptionsFlow input: %s", user_input)
+            _LOGGER.debug("[Enpal] OptionsFlow input: %s", redact_options(user_input))
             result, errors = await process_user_input(self.hass, user_input)
             if result:
+                if result.get("data_source") == DATA_SOURCE_ENPAL_API:
+                    action = user_input.get("api_psk_action", "keep")
+                    self._pending_options = result
+                    self._api_host = host_from_url(result["url"])
+                    if action == "renew" and has_psk:
+                        return await self.async_step_api_psk_renew()
+                    if action == "setup" or not has_psk:
+                        return await self.async_step_api_psk()
                 return self.async_create_entry(title="", data=result)
             config.update(user_input)
 
@@ -715,7 +867,13 @@ class EnpalOptionsFlowHandler(config_entries.OptionsFlow):
 
         return self.async_show_form(
             step_id="init",
-            data_schema=get_form_schema(config, wallbox_sources),
+            data_schema=get_form_schema(
+                config,
+                wallbox_sources,
+                get_localized_options(self.hass, "api_psk_action")
+                if has_psk and self._config_entry.options.get("data_source") == DATA_SOURCE_ENPAL_API
+                else None,
+            ),
             errors=errors,
             description_placeholders={
                 "firmware_warning": firmware_warning,

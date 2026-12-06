@@ -1,0 +1,209 @@
+#
+# Tests for Enpal Webparser - PSK setup steps of the Enpal API (enpal_api_flow.py)
+#
+# The steps run in a minimal flow stand-in (form/menu results as dicts)
+# against the in-process mock box, so enrolment, window handling, manual
+# key entry and the error mapping are exercised end to end.
+#
+# To run: pytest custom_components/enpal_webparser/tests/test_enpal_api_flow.py
+#
+
+import json
+import os
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import aiohttp
+import pytest
+import pytest_asyncio
+
+from custom_components.enpal_webparser import enpal_api_flow
+from custom_components.enpal_webparser.api.enpal_api_client import (
+    ApiNotSupported,
+    CannotConnect,
+    EnrolmentClosed,
+    PskAuthFailed,
+    PskNotConfigured,
+    ProtocolError,
+)
+from custom_components.enpal_webparser.config_flow import (
+    DATA_SOURCE_CHOICES,
+    redact_options,
+)
+from custom_components.enpal_webparser.enpal_api_flow import (
+    FIELD_PSK,
+    EnpalApiPskFlowMixin,
+    error_key,
+    format_remaining,
+)
+
+from .enpal_api_mock import MockEnpalBox
+
+PSK = bytes(range(32))
+TRANSLATIONS = Path(__file__).parent.parent / "translations"
+
+
+class _Flow(EnpalApiPskFlowMixin):
+    def __init__(self, host):
+        self.hass = MagicMock()
+        self._api_host = host
+        self.done = None
+
+    def async_show_form(self, **kwargs):
+        return {"type": "form", **kwargs}
+
+    def async_show_menu(self, **kwargs):
+        return {"type": "menu", **kwargs}
+
+    async def _async_api_psk_done(self, psk_hex, new_key):
+        self.done = (psk_hex, new_key)
+        return {"type": "done"}
+
+    async def _async_api_psk_shown(self):
+        return {"type": "shown"}
+
+
+@pytest_asyncio.fixture
+async def session(monkeypatch):
+    async with aiohttp.ClientSession() as client_session:
+        monkeypatch.setattr(enpal_api_flow, "async_get_clientsession", lambda hass: client_session)
+        yield client_session
+
+
+def test_error_keys():
+    assert error_key(ApiNotSupported()) == "api_not_supported"
+    assert error_key(PskNotConfigured()) == "psk_not_configured"
+    assert error_key(PskAuthFailed()) == "psk_auth_failed"
+    assert error_key(EnrolmentClosed()) == "enrol_window_closed"
+    assert error_key(CannotConnect()) == "cannot_connect"
+    assert error_key(ProtocolError()) == "api_protocol_error"
+
+
+def test_format_remaining():
+    assert format_remaining(540) == "9:00"
+    assert format_remaining(61) == "1:01"
+    assert format_remaining(-5) == "0:00"
+
+
+@pytest.mark.asyncio
+async def test_menu_offers_enrolment_and_manual_key():
+    result = await _Flow("192.168.1.50").async_step_api_psk()
+    assert result["type"] == "menu"
+    assert result["menu_options"] == ["api_psk_enrol", "api_psk_manual"]
+
+
+@pytest.mark.asyncio
+async def test_enrolment_happy_path(session):
+    async with MockEnpalBox(psk=None, enrol_window=480) as box:
+        flow = _Flow(box.host)
+        result = await flow.async_step_api_psk_enrol()
+        assert result["step_id"] == "api_psk_enrol" and not result["errors"]
+
+        result = await flow.async_step_api_psk_enrol({})
+        assert result["step_id"] == "api_psk_enrol_confirm"
+        assert result["description_placeholders"]["remaining"] == "8:00"
+
+        result = await flow.async_step_api_psk_enrol_confirm({})
+        assert result == {"type": "done"}
+        assert flow.done == (box.psk.hex(), True)
+
+
+@pytest.mark.asyncio
+async def test_enrolment_window_closed(session):
+    async with MockEnpalBox(psk=PSK, enrol_window=0) as box:
+        flow = _Flow(box.host)
+        result = await flow.async_step_api_psk_enrol({})
+        assert result["errors"] == {"base": "enrol_window_closed"}
+        assert flow.done is None
+
+
+@pytest.mark.asyncio
+async def test_enrolment_window_closes_before_confirm(session):
+    async with MockEnpalBox(psk=PSK, enrol_window=30) as box:
+        flow = _Flow(box.host)
+        await flow.async_step_api_psk_enrol({})
+        box.enrol_window = 0
+        result = await flow.async_step_api_psk_enrol_confirm({})
+        assert result["errors"] == {"base": "enrol_window_closed"}
+        assert result["description_placeholders"]["remaining"] == "0:00"
+        assert box.psk == PSK
+
+
+@pytest.mark.asyncio
+async def test_enrolment_box_unreachable(session):
+    flow = _Flow("127.0.0.1:1")
+    result = await flow.async_step_api_psk_enrol({})
+    assert result["errors"] == {"base": "cannot_connect"}
+
+
+@pytest.mark.asyncio
+async def test_manual_key_is_verified(session):
+    async with MockEnpalBox(psk=PSK) as box:
+        flow = _Flow(box.host)
+        result = await flow.async_step_api_psk_manual({FIELD_PSK: PSK.hex().upper()})
+        assert result == {"type": "done"}
+        assert flow.done == (PSK.hex(), False)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value", ["", "abc", "zz" * 32, "ab" * 33])
+async def test_manual_key_format(session, value):
+    flow = _Flow("127.0.0.1:1")
+    result = await flow.async_step_api_psk_manual({FIELD_PSK: value})
+    assert result["errors"] == {FIELD_PSK: "invalid_psk_format"}
+
+
+@pytest.mark.asyncio
+async def test_manual_wrong_key(session):
+    async with MockEnpalBox(psk=PSK) as box:
+        flow = _Flow(box.host)
+        result = await flow.async_step_api_psk_manual({FIELD_PSK: os.urandom(32).hex()})
+        assert result["errors"] == {"base": "psk_auth_failed"}
+        assert flow.done is None
+
+
+@pytest.mark.asyncio
+async def test_manual_key_box_without_psk(session):
+    async with MockEnpalBox(psk=None) as box:
+        flow = _Flow(box.host)
+        result = await flow.async_step_api_psk_manual({FIELD_PSK: PSK.hex()})
+        assert result["errors"] == {"base": "psk_not_configured"}
+
+
+@pytest.mark.asyncio
+async def test_show_step_displays_key_once():
+    flow = _Flow("192.168.1.50")
+    flow._api_shown_psk = PSK.hex()
+    result = await flow.async_step_api_psk_show()
+    assert result["description_placeholders"]["psk"] == PSK.hex()
+    assert await flow.async_step_api_psk_show({}) == {"type": "shown"}
+    assert flow._api_shown_psk is None
+
+
+def test_data_source_label_and_auto():
+    assert DATA_SOURCE_CHOICES["enpal_api"] == "Enpal API (Beta)"
+
+
+def test_redact_options():
+    redacted = redact_options({"influx_token": "t", "api_psk": "x", "url": "http://a"})
+    assert redacted == {"influx_token": "**REDACTED**", "api_psk": "**REDACTED**",
+                        "url": "http://a"}
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_translations_cover_all_steps_and_errors(lang):
+    data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+    for section in ("config", "options"):
+        steps = data[section]["step"]
+        for step in ("api_psk", "api_psk_enrol", "api_psk_enrol_confirm",
+                     "api_psk_manual", "api_psk_show"):
+            assert steps[step]["title"], (section, step)
+        for error in ("enrol_window_closed", "cannot_connect", "api_not_supported",
+                      "psk_not_configured", "psk_auth_failed", "api_protocol_error",
+                      "invalid_psk_format"):
+            assert data[section]["error"][error], (section, error)
+    assert "{psk}" in data["config"]["create_entry"]["enpal_api_new_psk"]
+    assert data["config"]["step"]["reauth_confirm"]["title"]
+    assert data["options"]["step"]["api_psk_renew"]["data"]["confirm"]
+    for error in ("renew_not_confirmed", "renew_needs_connection", "renew_failed"):
+        assert data["options"]["error"][error]
