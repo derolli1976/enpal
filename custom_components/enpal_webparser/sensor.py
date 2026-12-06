@@ -96,16 +96,33 @@ def _html_mode_issue_id(entry: ConfigEntry) -> str:
     return f"html_mode_unsupported_firmware_{entry.entry_id}"
 
 
-def _manage_html_mode_issue(hass, entry, firmware_version) -> None:
-    """Surface a repairs issue when HTML mode is used on firmware 8.51+.
+# Groups the deviceMessages page pre-renders even when the device tables
+# only arrive through the WebSocket (firmware 8.51/8.52).
+_PRE_RENDERED_GROUPS = {"Site Data"}
 
-    Since firmware 8.51 the /deviceMessages page only pre-renders "Site Data";
-    all device tables arrive via WebSocket, so a fixed HTML data source leaves
-    almost every entity unavailable. The repair flow switches the entry to
-    WebSocket mode with one click.
+
+def html_mode_lacks_device_data(firmware_version, sensors) -> bool:
+    """Whether HTML mode is stuck without device tables.
+
+    Firmware 8.51 started to pre-render only "Site Data" on /deviceMessages;
+    8.53 serves the device tables over HTTP again. Decide by the content,
+    and only on firmware that can show the problem at all.
+    """
+    if not firmware_supports_websocket(firmware_version, HTML_MODE_BROKEN_FIRMWARE):
+        return False
+    return not any(s.get("group") not in _PRE_RENDERED_GROUPS for s in (sensors or []))
+
+
+def _manage_html_mode_issue(hass, entry, firmware_version, sensors=None) -> None:
+    """Surface a repairs issue when HTML mode gets no device data.
+
+    On firmware 8.51/8.52 the /deviceMessages page only pre-renders "Site
+    Data"; all device tables arrive via WebSocket, so a fixed HTML data
+    source leaves almost every entity unavailable. The repair flow switches
+    the entry to WebSocket mode with one click.
     """
     issue_id = _html_mode_issue_id(entry)
-    if firmware_supports_websocket(firmware_version, HTML_MODE_BROKEN_FIRMWARE):
+    if html_mode_lacks_device_data(firmware_version, sensors):
         _LOGGER.warning(
             "[Enpal] HTML mode configured but firmware %s no longer serves "
             "device data over HTTP; raising repair issue",
@@ -233,7 +250,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             last_successful_data = sensors
 
             if isinstance(api_client, EnpalHtmlClient):
-                _manage_html_mode_issue(hass, entry, api_client.firmware_version)
+                _manage_html_mode_issue(hass, entry, api_client.firmware_version, sensors)
 
             return sensors
 

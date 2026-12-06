@@ -407,12 +407,16 @@ async def _status_only_server(with_page: bool):
     async def _status(request):
         return web.Response(text="0")
 
-    async def _page(request):
-        return web.Response(text="<h1>Device Messages</h1>", content_type="text/html")
+    async def _start_page(request):
+        return web.Response(
+            text="<html><head><title>Smart Energy Manager</title></head><body>"
+                 "<h1 class='bigger-text product-name'>Smart Energy Manager</h1></body></html>",
+            content_type="text/html",
+        )
 
     app.router.add_get("/api/psk/status", _status)
     if with_page:
-        app.router.add_get("/deviceMessages", _page)
+        app.router.add_get("/", _start_page)
     server = TestServer(app)
     await server.start_server()
     return server

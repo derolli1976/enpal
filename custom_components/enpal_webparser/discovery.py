@@ -28,7 +28,6 @@ try:
 except ImportError:
     HAS_PSUTIL = False
 
-from bs4 import BeautifulSoup
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -36,8 +35,6 @@ _LOGGER = logging.getLogger(__name__)
 
 # Enpal device identification markers
 DEVICE_MESSAGES_PATH = "/deviceMessages"
-IDENTIFY_TEXT = "Device Messages"
-IDENTIFY_CLASS = "m-3"
 
 
 def get_local_subnets() -> List[ipaddress.IPv4Network]:
@@ -90,8 +87,10 @@ def get_local_subnets() -> List[ipaddress.IPv4Network]:
     return subnets
 
 
-async def _probe_device_messages(session, url: str, timeout: int) -> bool:
-    """Whether the URL serves the Enpal deviceMessages page."""
+async def _probe_web_page(session, url: str, timeout: int) -> bool:
+    """Whether the URL serves a page of the Enpal Box web interface."""
+    from .utils import is_enpal_web_page
+
     try:
         async with session.get(url, timeout=timeout) as response:
             if response.status != 200:
@@ -101,10 +100,7 @@ async def _probe_device_messages(session, url: str, timeout: int) -> bool:
         return False  # Timeout is expected for non-responsive IPs
     except Exception:
         return False  # Connection errors are expected during scanning
-    # Look for <h1 class="m-3">Device Messages</h1>
-    soup = BeautifulSoup(html, "html.parser")
-    h1 = soup.find("h1", class_=IDENTIFY_CLASS)
-    return bool(h1 and h1.text.strip() == IDENTIFY_TEXT)
+    return isinstance(html, str) and is_enpal_web_page(html)
 
 
 async def _probe_psk_status(session, ip: str, timeout: int) -> bool:
@@ -131,9 +127,11 @@ async def _probe_psk_status(session, ip: str, timeout: int) -> bool:
 async def check_enpal_device(hass: HomeAssistant, ip: str, timeout: int = 2) -> Optional[str]:
     """Check if a given IP address hosts an Enpal device.
 
-    Primary marker is the deviceMessages page (<h1 class="m-3">Device
-    Messages</h1>). Boxes without it are still recognised by the PSK status
-    endpoint of the Enpal API, which answers with a plain number.
+    Primary marker is the start page of the box (product name "Smart Energy
+    Manager" or the firmware line). Older firmware is recognised by its
+    deviceMessages page, boxes without web interface by the PSK status
+    endpoint of the Enpal API, which answers with a plain number. The URL
+    keeps its historic form ending in /deviceMessages.
 
     Args:
         hass: Home Assistant instance
@@ -146,9 +144,10 @@ async def check_enpal_device(hass: HomeAssistant, ip: str, timeout: int = 2) -> 
     url = f"http://{ip}{DEVICE_MESSAGES_PATH}"
     session = async_get_clientsession(hass)
 
-    if await _probe_device_messages(session, url, timeout):
-        _LOGGER.info("[Enpal] Found Enpal device at %s", url)
-        return url
+    for page in (f"http://{ip}/", url):
+        if await _probe_web_page(session, page, timeout):
+            _LOGGER.info("[Enpal] Found Enpal device at %s", page)
+            return url
 
     if await _probe_psk_status(session, ip, timeout):
         _LOGGER.info(

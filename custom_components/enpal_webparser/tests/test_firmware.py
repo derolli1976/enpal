@@ -73,3 +73,49 @@ def test_html_mode_broken_threshold():
     # Unknown firmware must not trigger the repair issue.
     assert firmware_supports_websocket(None, HTML_MODE_BROKEN_FIRMWARE) is None
 
+
+
+def test_parse_firmware_version_smart_energy_manager():
+    """Firmware 8.53+ names the product instead of 'Solar Rel.' in the sidebar."""
+    html = ('<div class="sidebar">Smart Energy Manager 8.53.2-1255764 (02.12.2026)</div>'
+            "<title>Smart Energy Manager</title>")
+    assert parse_firmware_version(html) == "8.53.2"
+
+
+def test_product_name_alone_is_no_version():
+    html = "<title>Smart Energy Manager</title><h1 class='product-name'>Smart Energy Manager</h1>"
+    assert parse_firmware_version(html) is None
+
+
+def test_is_enpal_web_page():
+    from custom_components.enpal_webparser.utils import is_enpal_web_page
+
+    assert is_enpal_web_page("<html><title>Smart Energy Manager</title></html>")
+    assert is_enpal_web_page("<h1 class='bigger-text product-name'>Smart Energy Manager</h1>")
+    assert is_enpal_web_page("Smart Energy Manager 8.53.2-1255764 (02.12.2026)")
+    assert is_enpal_web_page("Solar Rel. 8.46.4-355926 (21.05.2025)")
+    assert is_enpal_web_page('<h1 class="m-3">Device Messages</h1>')
+    assert not is_enpal_web_page("<html><title>FRITZ!Box</title></html>")
+    assert not is_enpal_web_page("")
+    assert not is_enpal_web_page(None)
+
+
+def test_html_mode_issue_depends_on_content(real_html_851):
+    """8.51 lacks device tables over HTTP, 8.53 serves them again."""
+    from custom_components.enpal_webparser.const import DEFAULT_GROUPS
+    from custom_components.enpal_webparser.sensor import html_mode_lacks_device_data
+    from custom_components.enpal_webparser.utils import parse_enpal_html_sensors
+
+    site_only = [{"group": "Site Data"}, {"group": "Site Data"}]
+    with_devices = site_only + [{"group": "Inverter"}]
+    assert html_mode_lacks_device_data("8.51.0", site_only) is True
+    assert html_mode_lacks_device_data("8.53.2", site_only) is True
+    assert html_mode_lacks_device_data("8.53.2", with_devices) is False
+    assert html_mode_lacks_device_data("8.50.1", site_only) is False
+    assert html_mode_lacks_device_data(None, site_only) is False
+
+    sensors = parse_enpal_html_sensors(real_html_851, DEFAULT_GROUPS, [])
+    version = parse_firmware_version(real_html_851)
+    assert html_mode_lacks_device_data(version, sensors) == (
+        not any(s["group"] != "Site Data" for s in sensors)
+    )

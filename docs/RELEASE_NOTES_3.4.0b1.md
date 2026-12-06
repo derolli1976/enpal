@@ -43,6 +43,8 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 - **Discovery:** "Keines davon" führt jetzt zur manuellen Eingabe statt zu einer Fehlermeldung. Der Netzwerk-Scan läuft nur noch einmal und startet beim Bestätigen nicht erneut.
 - **Weniger Log-Einträge:** Die Liste aller Sensoren steht nur noch im Debug-Log. Bisher löste sie bei jedem Laden die Home-Assistant-Warnung "logging too frequently" aus.
 - **Home Assistant 2026.12:** Keine Deprecation-Warnungen mehr zu `DeviceInfo`.
+- **Firmware 8.53:** Die Integration erkennt die Box jetzt an ihrer Startseite ("Smart Energy Manager") statt an `/deviceMessages` und liest die Firmware-Version auch im neuen Format "Smart Energy Manager 8.53.x". Bisher wurde die Version ab 8.53 nicht erkannt.
+- **HTML-Modus:** Ab Firmware 8.53 liefert `/deviceMessages` die Gerätetabellen wieder direkt. Der Hinweis "HTML-Modus funktioniert nicht mehr" erscheint deshalb nur noch, wenn die Seite tatsächlich keine Gerätedaten enthält.
 - **Stabilität beim Neuladen:** Der tägliche DC-Energiesensor, der Wallbox-Schalter und die Moduswahl hängen nach einem Neuladen nicht mehr mit alten Instanzen an Zustandsänderungen. Ein Fehler beim Entfernen der Integration ist behoben.
 
 ## 🧪 Bekannte Einschränkungen der Beta

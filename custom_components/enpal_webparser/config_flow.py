@@ -45,6 +45,7 @@ from .wallbox_api import WallboxApiClient
 from .utils import (
     excluded_groups_from_options,
     firmware_supports_websocket,
+    is_enpal_web_page,
     make_id,
     parse_enpal_html_sensors,
     parse_firmware_version,
@@ -125,20 +126,37 @@ def sanitize_url(raw_url: str) -> tuple[str, str | None]:
     return url, None
 
 
-async def detect_box_interfaces(hass, url: str) -> tuple[bool, bool]:
-    """Which interfaces the box offers: (deviceMessages page, Enpal API).
+def box_base_url(url: str) -> str:
+    """'http://ip/deviceMessages' -> 'http://ip' (the stored URL keeps its
+    historic form; only the HTML and WebSocket modes read that page)."""
+    return url.replace("/deviceMessages", "").rstrip("/")
 
-    The Enpal API is only probed when the page does not answer, so boxes
-    whose firmware no longer serves /deviceMessages can still be set up.
+
+async def _fetch_html(session, url: str, timeout: int = 30) -> str | None:
+    try:
+        async with session.get(url, timeout=timeout) as response:
+            if response.status != 200:
+                _LOGGER.debug("[Enpal] %s answered HTTP %s", url, response.status)
+                return None
+            return await response.text()
+    except Exception as e:
+        _LOGGER.debug("[Enpal] %s not reachable: %s", url, e)
+        return None
+
+
+async def detect_box_interfaces(hass, url: str) -> tuple[bool, bool]:
+    """Which interfaces the box offers: (web interface, Enpal API).
+
+    The web interface is recognised by its start page, with the
+    deviceMessages page as fallback for older firmware. The Enpal API is only
+    probed when there is no web interface.
     """
     session = async_get_clientsession(hass)
-    try:
-        async with session.get(url, timeout=30) as response:
-            _LOGGER.info("[Enpal] URL reachable, status: %s", response.status)
-            if response.status == 200:
-                return True, False
-    except Exception as e:
-        _LOGGER.warning("[Enpal] URL not reachable: %s", e)
+    base = box_base_url(url)
+    for page in (f"{base}/", f"{base}/deviceMessages"):
+        if is_enpal_web_page(await _fetch_html(session, page)):
+            _LOGGER.info("[Enpal] Enpal Box web interface found at %s", page)
+            return True, False
 
     from .api.enpal_api_client import psk_status
 
@@ -286,23 +304,21 @@ def get_default_config(options: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 async def get_firmware_version(hass, url: str) -> str | None:
-    """Fetch the deviceMessages page and extract the Enpal firmware version.
+    """Read the Enpal firmware version from the sidebar of the box.
 
-    Returns the dotted version string (e.g. "8.46.4") or None if the box is
+    Uses the start page, with the deviceMessages page as fallback. Returns
+    the dotted version string (e.g. "8.53.2") or None if the box is
     unreachable or the version could not be parsed.
     """
-    try:
-        session = async_get_clientsession(hass)
-        async with session.get(url, timeout=30) as response:
-            if response.status != 200:
-                return None
-            html = await response.text()
-        version = parse_firmware_version(html)
-        _LOGGER.debug("[Enpal] Detected firmware version: %s", version)
-        return version
-    except Exception as e:
-        _LOGGER.debug("[Enpal] Could not fetch firmware version: %s", e)
-        return None
+    session = async_get_clientsession(hass)
+    base = box_base_url(url)
+    for page in (f"{base}/", f"{base}/deviceMessages"):
+        version = parse_firmware_version(await _fetch_html(session, page))
+        if version:
+            _LOGGER.debug("[Enpal] Detected firmware version: %s", version)
+            return version
+    _LOGGER.debug("[Enpal] Could not detect the firmware version at %s", base)
+    return None
 
 
 def get_firmware_warning(hass, version: str | None) -> str:
