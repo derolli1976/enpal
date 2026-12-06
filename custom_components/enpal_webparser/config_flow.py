@@ -66,14 +66,35 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 # Data source choices of the setup and options forms. "auto" never picks the
-# Enpal API while it is in beta.
-DATA_SOURCE_CHOICES = {
-    "auto": "Auto-detect (recommended)",
-    "websocket": "WebSocket (real-time)",
-    "html": "HTML polling (legacy)",
-    "influxdb": "InfluxDB (expert, token required)",
-    DATA_SOURCE_ENPAL_API: "Enpal API (Beta)",
-}
+# Enpal API while it is in beta. Labels come from the "selector" section of
+# the translations, so they follow the language of the user.
+DATA_SOURCES = ["auto", "websocket", "html", "influxdb", DATA_SOURCE_ENPAL_API]
+
+# Choice in the discovery step that leads to the manual URL entry ("none" was
+# used by earlier versions and is still accepted).
+MANUAL_CHOICE = "manual"
+
+
+def wallbox_source_selector(sources: dict[str, str]) -> SelectSelector:
+    """Dropdown of wallbox sensors; "auto" is translated, sensors keep their name."""
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[{"value": key, "label": label} for key, label in sources.items()],
+            translation_key="wallbox_source",
+            mode=SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+def list_selector(options: list, translation_key: str) -> SelectSelector:
+    """Radio list whose labels are translated in the user's language."""
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=options,
+            translation_key=translation_key,
+            mode=SelectSelectorMode.LIST,
+        )
+    )
 
 # Option keys whose values must never reach the log.
 _SECRET_OPTION_KEYS = {"influx_token", CONF_PSK, "api_psk"}
@@ -145,8 +166,8 @@ def get_configure_step_schema(config: dict[str, Any]) -> vol.Schema:
         vol.Required("timeout", default=cast(Any, config["timeout"])): vol.All(int, vol.Range(min=10, max=120)),
         vol.Optional("groups", default=cast(Any, config["groups"])): cv.multi_select(DEFAULT_GROUPS),
         vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
-        vol.Optional("data_source", default=cast(Any, config["data_source"])): vol.In(
-            DATA_SOURCE_CHOICES
+        vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
+            DATA_SOURCES, "data_source"
         ),
     }
     if config.get("data_source") == "influxdb" or config.get("influx_token"):
@@ -315,14 +336,26 @@ def get_wallbox_addon_warning(hass, config: dict[str, Any]) -> str:
     )
 
 
-async def get_wallbox_source_options(hass, url: str) -> dict[str, str]:
+async def get_wallbox_source_options(
+    hass, url: str, entry_id: str | None = None
+) -> dict[str, str]:
     """Fetch the live Wallbox-group sensors and build selector options.
 
     Returns a mapping of make_id key -> human readable label, always including an
     "auto" entry. Falls back to just {"auto": ...} if the box is unreachable or
-    exposes no wallbox sensors (e.g. older firmware).
+    exposes no wallbox sensors (e.g. older firmware). An entry running on the
+    Enpal API takes the sensors from its client instead of /deviceMessages.
     """
     options: dict[str, str] = {"auto": "Auto-detect (recommended)"}
+    entry_data = hass.data.get(DOMAIN, {}).get(entry_id, {}) if entry_id else {}
+    api_client = entry_data.get("api_client") if isinstance(entry_data, dict) else None
+    if api_client is not None:
+        for sensor in api_client.sensors():
+            name = sensor.get("name", "")
+            key = make_id(name)
+            if key and sensor.get("group") == "Wallbox":
+                options[key] = name
+        return options
     try:
         session = async_get_clientsession(hass)
         async with session.get(url, timeout=30) as response:
@@ -351,8 +384,8 @@ def get_form_schema(
         vol.Required("timeout", default=cast(Any, config["timeout"])): vol.All(int, vol.Range(min=10, max=120)),
         vol.Optional("groups", default=cast(Any, config["groups"])): cv.multi_select(DEFAULT_GROUPS),
         vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
-        vol.Optional("data_source", default=cast(Any, config["data_source"])): vol.In(
-            DATA_SOURCE_CHOICES
+        vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
+            DATA_SOURCES, "data_source"
         ),
     }
 
@@ -377,11 +410,11 @@ def get_form_schema(
         schema[vol.Optional(
             "wallbox_mode_source",
             default=cast(Any, config.get("wallbox_mode_source", "auto")),
-        )] = vol.In(wallbox_sources)
+        )] = wallbox_source_selector(wallbox_sources)
         schema[vol.Optional(
             "wallbox_status_source",
             default=cast(Any, config.get("wallbox_status_source", "auto")),
-        )] = vol.In(wallbox_sources)
+        )] = wallbox_source_selector(wallbox_sources)
 
     # Enpal API with a stored PSK: offer to set it up again or renew it.
     if offer_psk_actions:
@@ -457,50 +490,6 @@ async def process_user_input(hass, user_input: dict[str, Any]) -> tuple[dict[str
     }, {}
 
 
-def get_localized_options(hass, key: str) -> dict[str, str]:
-    """Get localized selector options based on user's language.
-    
-    Args:
-        hass: Home Assistant instance
-        key: The option key ('setup_mode' or 'discovered_device_none')
-    
-    Returns:
-        Dictionary with option values and localized labels
-    """
-    language = hass.config.language or "en"
-    
-    translations = {
-        "setup_mode": {
-            "en": {
-                "discover": "Auto-discover Enpal boxes on network",
-                "manual": "Manual setup (enter URL)",
-            },
-            "de": {
-                "discover": "Automatische Erkennung von Enpal-Geräten im Netzwerk",
-                "manual": "Manuelle Einrichtung (URL eingeben)",
-            },
-        },
-        "discovered_device_none": {
-            "en": {
-                "none": "None of these - Enter URL manually",
-            },
-            "de": {
-                "none": "Keines davon - URL manuell eingeben",
-            },
-        },
-        "no_devices": {
-            "en": {
-                "manual": "No devices found - Enter URL manually",
-            },
-            "de": {
-                "manual": "Keine Geräte gefunden - URL manuell eingeben",
-            },
-        },
-    }
-    
-    # Default to English if language not found
-    return translations.get(key, {}).get(language, translations[key]["en"])
-
 
 def build_entry_options(url: str, user_input: dict[str, Any], data_source: str) -> dict[str, Any]:
     """Options of a new config entry from the configure step."""
@@ -529,6 +518,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         super().__init__()
         self._discovered_devices = []
         self._discovery_running = False
+        self._discovery_done = False
         self._pending_options: dict[str, Any] | None = None
         self._reload_on_remove: str | None = None
 
@@ -623,8 +613,8 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema({
-                vol.Required("setup_mode", default="discover"): vol.In(
-                    get_localized_options(self.hass, "setup_mode")
+                vol.Required("setup_mode", default="discover"): list_selector(
+                    ["discover", "manual"], "setup_mode"
                 ),
             }),
         )
@@ -633,7 +623,9 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         """Handle the discovery step."""
         _LOGGER.info("[Enpal] Starting discovery step")
         
-        if not self._discovered_devices and not self._discovery_running:
+        # Scan once per flow; submitting the result must not start it again
+        # (an empty result used to re-run the full scan on every submit).
+        if not self._discovery_done and not self._discovery_running:
             # First time - show progress and start discovery
             self._discovery_running = True
             
@@ -647,11 +639,12 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
                 self._discovered_devices = await discover_enpal_devices(self.hass)
             
             self._discovery_running = False
+            self._discovery_done = True
         
         if user_input is not None:
             selected_url = user_input.get("discovered_device")
             
-            if selected_url == "manual":
+            if selected_url in (MANUAL_CHOICE, "none"):
                 # User chose manual setup from discovery results
                 return await self.async_step_manual()
             
@@ -666,8 +659,8 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             return self.async_show_form(
                 step_id="discovery",
                 data_schema=vol.Schema({
-                    vol.Required("discovered_device"): vol.In(
-                        get_localized_options(self.hass, "no_devices")
+                    vol.Required("discovered_device"): list_selector(
+                        [MANUAL_CHOICE], "discovered_device"
                     ),
                 }),
                 errors={"base": "no_devices_found"},
@@ -676,14 +669,16 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
                 },
             )
         
-        # Create selection dict from discovered devices
-        device_options = {url: url for url in self._discovered_devices}
-        device_options.update(get_localized_options(self.hass, "discovered_device_none"))
-        
+        # Discovered URLs are shown as they are, "manual" is translated.
+        device_options = [{"value": url, "label": url} for url in self._discovered_devices]
+        device_options.append({"value": MANUAL_CHOICE, "label": MANUAL_CHOICE})
+
         return self.async_show_form(
             step_id="discovery",
             data_schema=vol.Schema({
-                vol.Required("discovered_device"): vol.In(device_options)
+                vol.Required("discovered_device"): list_selector(
+                    device_options, "discovered_device"
+                )
             }),
             description_placeholders={
                 "discovered_count": str(len(self._discovered_devices)),
@@ -889,7 +884,9 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
         # Offer wallbox source selection (firmware 8.50+) when wallbox is enabled.
         wallbox_sources = None
         if config.get("use_wallbox"):
-            wallbox_sources = await get_wallbox_source_options(self.hass, config["url"])
+            wallbox_sources = await get_wallbox_source_options(
+                self.hass, config["url"], self._config_entry.entry_id
+            )
 
         # Detect firmware to warn before enabling WebSocket mode on old boxes.
         firmware_version = await get_firmware_version(self.hass, config["url"])

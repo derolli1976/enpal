@@ -27,7 +27,7 @@ from custom_components.enpal_webparser.api.enpal_api_client import (
     ProtocolError,
 )
 from custom_components.enpal_webparser.config_flow import (
-    DATA_SOURCE_CHOICES,
+    DATA_SOURCES,
     redact_options,
 )
 from custom_components.enpal_webparser.enpal_api_flow import (
@@ -180,8 +180,17 @@ async def test_show_step_displays_key_once():
     assert flow._api_shown_psk is None
 
 
-def test_data_source_label_and_auto():
-    assert DATA_SOURCE_CHOICES["enpal_api"] == "Enpal API (Beta)"
+def test_data_source_choices_are_translated():
+    assert DATA_SOURCES[-1] == "enpal_api"
+    for lang in ("en", "de"):
+        data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+        assert set(data["selector"]["data_source"]["options"]) == set(DATA_SOURCES)
+        assert data["selector"]["data_source"]["options"]["enpal_api"] == "Enpal API (Beta)"
+        assert set(data["selector"]["setup_mode"]["options"]) == {"discover", "manual"}
+        assert data["selector"]["discovered_device"]["options"]["manual"]
+        assert data["selector"]["api_psk_action"]["options"]["renew"]
+        assert data["config"]["step"]["configure"]["data"]["data_source"]
+        assert data["options"]["step"]["init"]["data"]["data_source"]
 
 
 def test_redact_options():
@@ -289,3 +298,97 @@ async def test_update_listener_honours_skip_mark():
     hass.config_entries.async_reload.assert_not_called()
     await _async_update_listener(hass, entry)
     hass.config_entries.async_reload.assert_awaited_once_with("e1")
+
+
+# ---------------------------------------------------------------------------
+# Setup choices: translated selectors, "none of these" leads to manual entry
+# ---------------------------------------------------------------------------
+
+def _config_flow():
+    from custom_components.enpal_webparser.config_flow import EnpalConfigFlow
+
+    flow = EnpalConfigFlow()
+    flow.hass = MagicMock()
+    flow.context = {"source": "user"}
+    flow.flow_id = "f1"
+    flow.handler = "enpal_webparser"
+    return flow
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("choice", ["manual", "none"])
+async def test_discovery_manual_choice_opens_url_entry(choice):
+    flow = _config_flow()
+    flow._discovered_devices = ["http://192.168.1.50/deviceMessages"]
+    flow._discovery_done = True
+    result = await flow.async_step_discovery({"discovered_device": choice})
+    assert result["step_id"] == "manual"
+    assert not result.get("errors")
+
+
+@pytest.mark.asyncio
+async def test_choice_lists_use_translation_keys():
+    from homeassistant.helpers.selector import SelectSelector
+
+    flow = _config_flow()
+    result = await flow.async_step_user()
+    selector = result["data_schema"].schema[next(iter(result["data_schema"].schema))]
+    assert isinstance(selector, SelectSelector)
+    assert selector.config["translation_key"] == "setup_mode"
+
+    flow._discovered_devices = ["http://192.168.1.50/deviceMessages"]
+    flow._discovery_done = True
+    result = await flow.async_step_discovery()
+    selector = result["data_schema"].schema[next(iter(result["data_schema"].schema))]
+    assert selector.config["translation_key"] == "discovered_device"
+    assert [o["value"] for o in selector.config["options"]] == [
+        "http://192.168.1.50/deviceMessages", "manual"]
+
+
+@pytest.mark.asyncio
+async def test_wallbox_sources_from_api_client_without_http():
+    from custom_components.enpal_webparser.config_flow import get_wallbox_source_options
+
+    client = MagicMock()
+    client.sensors.return_value = [
+        {"name": "Status Wallbox Connector 1", "group": "Wallbox"},
+        {"name": "Wallbox: Mode Charge Connector 1", "group": "Wallbox"},
+        {"name": "Inverter: Power DC Total", "group": "Inverter"},
+    ]
+    hass = MagicMock()
+    hass.data = {"enpal_webparser": {"e1": {"api_client": client}}}
+    options = await get_wallbox_source_options(hass, "http://unused/deviceMessages", "e1")
+    assert set(options) == {"auto", "status_wallbox_connector_1", "wallbox_mode_charge_connector_1"}
+
+
+@pytest.mark.asyncio
+async def test_discovery_runs_only_once_per_flow(monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    calls = []
+
+    async def _scan(hass):
+        calls.append(1)
+        return []
+
+    monkeypatch.setattr(config_flow, "quick_discover_enpal_devices", _scan)
+    monkeypatch.setattr(config_flow, "discover_enpal_devices", _scan)
+    flow = _config_flow()
+    result = await flow.async_step_discovery()
+    assert result["errors"] == {"base": "no_devices_found"}
+    assert len(calls) == 2  # quick scan + full scan
+    result = await flow.async_step_discovery({"discovered_device": "manual"})
+    assert result["step_id"] == "manual"
+    assert len(calls) == 2  # no new scan on submit
+
+
+def test_wallbox_source_selector_translates_auto_only():
+    from custom_components.enpal_webparser.config_flow import wallbox_source_selector
+
+    selector = wallbox_source_selector({"auto": "Auto", "status_wallbox_connector_1": "Status Wallbox Connector 1"})
+    assert selector.config["translation_key"] == "wallbox_source"
+    assert selector.config["options"][1] == {"value": "status_wallbox_connector_1",
+                                             "label": "Status Wallbox Connector 1"}
+    for lang in ("en", "de"):
+        data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+        assert data["selector"]["wallbox_source"]["options"]["auto"]

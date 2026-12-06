@@ -32,7 +32,8 @@
           "use_wallbox": "Enable Wallbox control (WebSocket mode: direct connection, HTML mode: requires Wallbox add-on)",
           "influx_token": "InfluxDB access token (only for the InfluxDB data source, available from Enpal on request)",
           "influx_org": "InfluxDB organisation (default: enpal)",
-          "influx_bucket": "InfluxDB bucket (default: solar)"
+          "influx_bucket": "InfluxDB bucket (default: solar)",
+          "data_source": "Data source"
         }
       },
       "api_psk": {
@@ -106,7 +107,8 @@
           "influx_token": "InfluxDB access token (only for the InfluxDB data source, available from Enpal on request)",
           "influx_org": "InfluxDB organisation (default: enpal)",
           "influx_bucket": "InfluxDB bucket (default: solar)",
-          "api_psk_action": "Enpal API key (only for the Enpal API data source)"
+          "api_psk_action": "Enpal API key (only for the Enpal API data source)",
+          "data_source": "Data source"
         }
       },
       "api_psk": {
@@ -218,6 +220,31 @@
         "keep": "Keep the key",
         "setup": "Set up the key again (new key from the box or enter one)",
         "renew": "Renew the key (locks out all other clients)"
+      }
+    },
+    "setup_mode": {
+      "options": {
+        "discover": "Auto-discover Enpal boxes on the network",
+        "manual": "Manual setup (enter URL)"
+      }
+    },
+    "discovered_device": {
+      "options": {
+        "manual": "Enter URL manually"
+      }
+    },
+    "data_source": {
+      "options": {
+        "auto": "Auto-detect (recommended)",
+        "websocket": "WebSocket (real-time)",
+        "html": "HTML polling (legacy)",
+        "influxdb": "InfluxDB (expert, token required)",
+        "enpal_api": "Enpal API (Beta)"
+      }
+    },
+    "wallbox_source": {
+      "options": {
+        "auto": "Auto-detect (recommended)"
       }
     }
   }

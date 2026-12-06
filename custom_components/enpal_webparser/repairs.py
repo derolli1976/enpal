@@ -25,7 +25,7 @@ from homeassistant import data_entry_flow
 from homeassistant.components.repairs import RepairsFlow
 from homeassistant.core import HomeAssistant
 
-from .config_flow import get_wallbox_source_options
+from .config_flow import get_wallbox_source_options, wallbox_source_selector
 from .const import DEFAULT_URL
 
 _LOGGER = logging.getLogger(__name__)
@@ -62,14 +62,14 @@ class WallboxStatusSourceRepairFlow(RepairsFlow):
             return self.async_create_entry(title="", data={})
 
         url = entry.options.get("url", DEFAULT_URL)
-        sources = await get_wallbox_source_options(self.hass, url)
+        sources = await get_wallbox_source_options(self.hass, url, self._entry_id)
 
         schema = vol.Schema(
             {
                 vol.Required(
                     "wallbox_status_source",
                     default=entry.options.get("wallbox_status_source", "auto"),
-                ): vol.In(sources)
+                ): wallbox_source_selector(sources)
             }
         )
         return self.async_show_form(step_id="select", data_schema=schema)

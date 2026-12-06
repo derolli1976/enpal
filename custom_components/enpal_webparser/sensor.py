@@ -301,9 +301,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     hass.data[DOMAIN]["coordinator"] = coordinator
 
     await coordinator.async_config_entry_first_refresh()
-    _LOGGER.info("[Enpal] Verfügbare Sensoren nach HTML-Parsing:")
-    for sensor in coordinator.data:
-        _LOGGER.info("[Enpal]   Name: %s -> UID: %s", sensor["name"], make_id(sensor["name"]))
+    # One summary line on info level; the full list only on debug level (one
+    # line per sensor on every (re)load flooded the log).
+    _LOGGER.info("[Enpal] %d sensors available from %s", len(coordinator.data), data_source)
+    if _LOGGER.isEnabledFor(logging.DEBUG):
+        for sensor in coordinator.data:
+            _LOGGER.debug("[Enpal]   Name: %s -> UID: %s", sensor["name"], make_id(sensor["name"]))
 
     use_wallbox = entry.options.get("use_wallbox", False)
 

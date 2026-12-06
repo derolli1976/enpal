@@ -173,3 +173,24 @@ def test_area_not_touched(action, area_id, via_device_id, identifier, main_area)
     )
     listener(_event(action, "dev"))
     registry.async_update_device.assert_not_called()
+
+
+def test_device_info_fields_on_dataclass_device_info():
+    """HA 2026.12 turned DeviceInfo into a dataclass; fields come from it."""
+    import dataclasses
+
+    from custom_components.enpal_webparser import devices
+
+    @dataclasses.dataclass
+    class FakeDeviceInfo:
+        identifiers: set = None
+        translation_key: str = None
+        via_device_id: str = None
+
+    with patch.object(devices, "DeviceInfo", FakeDeviceInfo):
+        assert "via_device_id" in devices._device_info_fields()
+        with patch.object(devices, "SUPPORTS_VIA_DEVICE_ID", True):
+            info = devices.device_info_for_group("Wallbox", "box-registry-id")
+    assert isinstance(info, FakeDeviceInfo)
+    assert info.via_device_id == "box-registry-id"
+    assert info.translation_key == "wallbox"

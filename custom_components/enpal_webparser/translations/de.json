@@ -32,7 +32,8 @@
           "use_wallbox": "Wallbox-Steuerung aktivieren (WebSocket-Modus: direkte Verbindung, HTML-Modus: erfordert Wallbox Add-on)",
           "influx_token": "InfluxDB-Zugriffstoken (nur für Datenquelle InfluxDB, auf Anfrage von Enpal erhältlich)",
           "influx_org": "InfluxDB-Organisation (Standard: enpal)",
-          "influx_bucket": "InfluxDB-Bucket (Standard: solar)"
+          "influx_bucket": "InfluxDB-Bucket (Standard: solar)",
+          "data_source": "Datenquelle"
         }
       },
       "api_psk": {
@@ -106,7 +107,8 @@
           "influx_token": "InfluxDB-Zugriffstoken (nur für Datenquelle InfluxDB, auf Anfrage von Enpal erhältlich)",
           "influx_org": "InfluxDB-Organisation (Standard: enpal)",
           "influx_bucket": "InfluxDB-Bucket (Standard: solar)",
-          "api_psk_action": "Schlüssel der Enpal API (nur für die Datenquelle Enpal API)"
+          "api_psk_action": "Schlüssel der Enpal API (nur für die Datenquelle Enpal API)",
+          "data_source": "Datenquelle"
         }
       },
       "api_psk": {
@@ -218,6 +220,31 @@
         "keep": "Schlüssel beibehalten",
         "setup": "Schlüssel neu einrichten (neuer Schlüssel von der Box oder eingeben)",
         "renew": "Schlüssel erneuern (sperrt alle anderen Clients aus)"
+      }
+    },
+    "setup_mode": {
+      "options": {
+        "discover": "Enpal Boxen im Netzwerk automatisch suchen",
+        "manual": "Manuelle Einrichtung (URL eingeben)"
+      }
+    },
+    "discovered_device": {
+      "options": {
+        "manual": "URL manuell eingeben"
+      }
+    },
+    "data_source": {
+      "options": {
+        "auto": "Automatisch erkennen (empfohlen)",
+        "websocket": "WebSocket (Echtzeit)",
+        "html": "HTML-Abfrage (Legacy)",
+        "influxdb": "InfluxDB (Experten, Token erforderlich)",
+        "enpal_api": "Enpal API (Beta)"
+      }
+    },
+    "wallbox_source": {
+      "options": {
+        "auto": "Automatisch erkennen (empfohlen)"
       }
     }
   }
