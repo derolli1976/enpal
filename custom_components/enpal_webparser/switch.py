@@ -69,11 +69,11 @@ class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):
 
     async def async_added_to_hass(self):
         """Automatisch aufgerufen, wenn die Entität registriert wird."""
-        async_track_state_change_event(
+        self.async_on_remove(async_track_state_change_event(
             self._hass,
             "sensor.wallbox_status",
             self._handle_wallbox_status_change
-        )
+        ))
         await self.async_update()
 
     async def _handle_wallbox_status_change(self, event):

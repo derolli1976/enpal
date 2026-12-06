@@ -45,11 +45,11 @@
       },
       "api_psk_enrol": {
         "title": "Einrichtungsfenster der Enpal Box öffnen",
-        "description": "Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus:\n\n1. Enpal Box über die eingebaute Sicherung ausschalten.\n2. 5 bis 10 Minuten ausgeschaltet lassen.\n3. Wieder einschalten und warten, bis sie hochgefahren ist.\n4. Innerhalb von 10 Minuten hier fortfahren.\n\nMit Absenden wird geprüft, ob das Einrichtungsfenster von {host} offen ist."
+        "description": "Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus:\n\n1. Enpal Box über die eingebaute Sicherung ausschalten.\n2. 5 bis 10 Minuten ausgeschaltet lassen.\n3. Wieder einschalten und warten, bis sie hochgefahren ist.\n4. Innerhalb von 10 Minuten hier fortfahren.\n\nBestätige, um zu prüfen, ob das Einrichtungsfenster von {host} offen ist."
       },
       "api_psk_enrol_confirm": {
         "title": "Neuen Schlüssel anfordern",
-        "description": "Das Einrichtungsfenster ist noch {remaining} (min:s) offen.\n\n⚠️ Dabei entsteht ein NEUER Schlüssel, der bisherige wird ungültig. Andere Programme, die die Enpal API nutzen (z. B. evcc, ioBroker), brauchen danach den neuen Schlüssel.\n\nMit Absenden wird der Schlüssel jetzt angefordert."
+        "description": "Das Einrichtungsfenster ist noch {remaining} (min:s) offen.\n\n⚠️ Dabei entsteht ein NEUER Schlüssel, der bisherige wird ungültig. Andere Programme, die die Enpal API nutzen (z. B. evcc, ioBroker), brauchen danach den neuen Schlüssel.\n\nNach dem Bestätigen wird der Schlüssel angefordert."
       },
       "api_psk_manual": {
         "title": "Vorhandenen Schlüssel eingeben",
@@ -119,11 +119,11 @@
       },
       "api_psk_enrol": {
         "title": "Einrichtungsfenster der Enpal Box öffnen",
-        "description": "Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus:\n\n1. Enpal Box über die eingebaute Sicherung ausschalten.\n2. 5 bis 10 Minuten ausgeschaltet lassen.\n3. Wieder einschalten und warten, bis sie hochgefahren ist.\n4. Innerhalb von 10 Minuten hier fortfahren.\n\nMit Absenden wird geprüft, ob das Einrichtungsfenster von {host} offen ist."
+        "description": "Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus:\n\n1. Enpal Box über die eingebaute Sicherung ausschalten.\n2. 5 bis 10 Minuten ausgeschaltet lassen.\n3. Wieder einschalten und warten, bis sie hochgefahren ist.\n4. Innerhalb von 10 Minuten hier fortfahren.\n\nBestätige, um zu prüfen, ob das Einrichtungsfenster von {host} offen ist."
       },
       "api_psk_enrol_confirm": {
         "title": "Neuen Schlüssel anfordern",
-        "description": "Das Einrichtungsfenster ist noch {remaining} (min:s) offen.\n\n⚠️ Dabei entsteht ein NEUER Schlüssel, der bisherige wird ungültig. Andere Programme, die die Enpal API nutzen (z. B. evcc, ioBroker), brauchen danach den neuen Schlüssel.\n\nMit Absenden wird der Schlüssel jetzt angefordert."
+        "description": "Das Einrichtungsfenster ist noch {remaining} (min:s) offen.\n\n⚠️ Dabei entsteht ein NEUER Schlüssel, der bisherige wird ungültig. Andere Programme, die die Enpal API nutzen (z. B. evcc, ioBroker), brauchen danach den neuen Schlüssel.\n\nNach dem Bestätigen wird der Schlüssel angefordert."
       },
       "api_psk_manual": {
         "title": "Vorhandenen Schlüssel eingeben",
@@ -209,6 +209,15 @@
         "abort": {
           "entry_not_found": "Der Integrations-Eintrag wurde nicht mehr gefunden."
         }
+      }
+    }
+  },
+  "selector": {
+    "api_psk_action": {
+      "options": {
+        "keep": "Schlüssel beibehalten",
+        "setup": "Schlüssel neu einrichten (neuer Schlüssel von der Box oder eingeben)",
+        "renew": "Schlüssel erneuern (sperrt alle anderen Clients aus)"
       }
     }
   }

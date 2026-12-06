@@ -68,11 +68,11 @@ class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
 
     async def async_added_to_hass(self):
         """Register state change listener when entity is added."""
-        async_track_state_change_event(
+        self.async_on_remove(async_track_state_change_event(
             self._hass,
             "sensor.wallbox_lademodus",
             self._handle_mode_change
-        )
+        ))
         await self.async_update()
 
     async def _handle_mode_change(self, event):

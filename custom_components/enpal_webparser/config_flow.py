@@ -27,6 +27,11 @@ from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
 from .api.enpal_api_client import EnpalApiError, host_from_url
 from .discovery import discover_enpal_devices, quick_discover_enpal_devices
@@ -338,7 +343,7 @@ async def get_wallbox_source_options(hass, url: str) -> dict[str, str]:
 def get_form_schema(
     config: dict[str, Any],
     wallbox_sources: dict[str, str] | None = None,
-    psk_actions: dict[str, str] | None = None,
+    offer_psk_actions: bool = False,
 ) -> vol.Schema:
     schema: dict[Any, Any] = {
         vol.Required("url", default=cast(Any, config["url"])): str,
@@ -379,8 +384,15 @@ def get_form_schema(
         )] = vol.In(wallbox_sources)
 
     # Enpal API with a stored PSK: offer to set it up again or renew it.
-    if psk_actions:
-        schema[vol.Optional("api_psk_action", default="keep")] = vol.In(psk_actions)
+    if offer_psk_actions:
+        # Translated via the "selector" section, in the user's language.
+        schema[vol.Optional("api_psk_action", default="keep")] = SelectSelector(
+            SelectSelectorConfig(
+                options=["keep", "setup", "renew"],
+                translation_key="api_psk_action",
+                mode=SelectSelectorMode.LIST,
+            )
+        )
 
     return vol.Schema(schema)
 
@@ -474,18 +486,6 @@ def get_localized_options(hass, key: str) -> dict[str, str]:
             },
             "de": {
                 "none": "Keines davon - URL manuell eingeben",
-            },
-        },
-        "api_psk_action": {
-            "en": {
-                "keep": "Keep the PSK",
-                "setup": "Set up the PSK again (new key from the box or enter one)",
-                "renew": "Renew the PSK (locks out all other clients)",
-            },
-            "de": {
-                "keep": "PSK beibehalten",
-                "setup": "PSK neu einrichten (neuer Schlüssel von der Box oder eingeben)",
-                "renew": "PSK erneuern (sperrt alle anderen Clients aus)",
             },
         },
         "no_devices": {
@@ -903,9 +903,10 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
             data_schema=get_form_schema(
                 config,
                 wallbox_sources,
-                get_localized_options(self.hass, "api_psk_action")
-                if has_psk and self._config_entry.options.get("data_source") == DATA_SOURCE_ENPAL_API
-                else None,
+                offer_psk_actions=(
+                    has_psk
+                    and self._config_entry.options.get("data_source") == DATA_SOURCE_ENPAL_API
+                ),
             ),
             errors=errors,
             description_placeholders={

@@ -539,3 +539,15 @@ def test_unavailable_reading_accrues_nothing_and_resets_time_base(mock_hass, moc
     # Back after a 3 hour gap: only the fallback interval is accrued, not 3 h.
     _update(t0 + timedelta(hours=3), 6000)
     assert sensor._value == pytest.approx(0.2)
+
+
+def test_daily_reset_ignores_removed_source(mock_hass):
+    """The source entity being removed (new_state None) must not raise."""
+    from custom_components.enpal_webparser.sensor import DailyResetFromEntitySensor
+
+    sensor = DailyResetFromEntitySensor(mock_hass, "sensor.inverter_energy_produced_total_dc")
+    sensor.async_schedule_update_ha_state = Mock()
+    event = Mock()
+    event.data = {"new_state": None}
+    sensor._handle_state_update(event)
+    sensor.async_schedule_update_ha_state.assert_not_called()

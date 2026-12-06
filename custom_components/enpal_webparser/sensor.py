@@ -590,9 +590,11 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
 
     async def async_added_to_hass(self):
         await RestoreEntity.async_added_to_hass(self)
-        async_track_state_change_event(
+        # Unsubscribe on removal; otherwise every reload leaves a listener
+        # of the old instance behind.
+        self.async_on_remove(async_track_state_change_event(
             self.hass, self._source_entity_id, self._handle_state_update
-        )
+        ))
         last_state = await self.async_get_last_state()
         if last_state and last_state.state not in (None, 'unknown', 'unavailable'):
             try:
@@ -614,8 +616,11 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
     @callback
     def _handle_state_update(self, event):
         today = datetime.now().date()
+        new_state = event.data.get("new_state")
+        if new_state is None:  # source entity removed
+            return
         try:
-            new_total = float(event.data["new_state"].state)
+            new_total = float(new_state.state)
         except (TypeError, ValueError):
             return
 

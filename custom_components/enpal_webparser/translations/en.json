@@ -45,11 +45,11 @@
       },
       "api_psk_enrol": {
         "title": "Open the setup window on the Enpal Box",
-        "description": "The box hands out a new key only for a short time after a power cut:\n\n1. Switch the Enpal Box off with its built-in circuit breaker.\n2. Leave it off for 5 to 10 minutes.\n3. Switch it on again and wait until it has started.\n4. Continue here within 10 minutes.\n\nPress Submit to check whether the setup window of {host} is open."
+        "description": "The box hands out a new key only for a short time after a power cut:\n\n1. Switch the Enpal Box off with its built-in circuit breaker.\n2. Leave it off for 5 to 10 minutes.\n3. Switch it on again and wait until it has started.\n4. Continue here within 10 minutes.\n\nConfirm to check whether the setup window of {host} is open."
       },
       "api_psk_enrol_confirm": {
         "title": "Request a new key",
-        "description": "The setup window is open for another {remaining} (min:s).\n\n⚠️ Requesting a key creates a NEW key and makes the previous one invalid. Other programs that use the Enpal API (e.g. evcc, ioBroker) need the new key afterwards.\n\nPress Submit to request the key now."
+        "description": "The setup window is open for another {remaining} (min:s).\n\n⚠️ Requesting a key creates a NEW key and makes the previous one invalid. Other programs that use the Enpal API (e.g. evcc, ioBroker) need the new key afterwards.\n\nConfirming requests the key now."
       },
       "api_psk_manual": {
         "title": "Enter an existing key",
@@ -119,11 +119,11 @@
       },
       "api_psk_enrol": {
         "title": "Open the setup window on the Enpal Box",
-        "description": "The box hands out a new key only for a short time after a power cut:\n\n1. Switch the Enpal Box off with its built-in circuit breaker.\n2. Leave it off for 5 to 10 minutes.\n3. Switch it on again and wait until it has started.\n4. Continue here within 10 minutes.\n\nPress Submit to check whether the setup window of {host} is open."
+        "description": "The box hands out a new key only for a short time after a power cut:\n\n1. Switch the Enpal Box off with its built-in circuit breaker.\n2. Leave it off for 5 to 10 minutes.\n3. Switch it on again and wait until it has started.\n4. Continue here within 10 minutes.\n\nConfirm to check whether the setup window of {host} is open."
       },
       "api_psk_enrol_confirm": {
         "title": "Request a new key",
-        "description": "The setup window is open for another {remaining} (min:s).\n\n⚠️ Requesting a key creates a NEW key and makes the previous one invalid. Other programs that use the Enpal API (e.g. evcc, ioBroker) need the new key afterwards.\n\nPress Submit to request the key now."
+        "description": "The setup window is open for another {remaining} (min:s).\n\n⚠️ Requesting a key creates a NEW key and makes the previous one invalid. Other programs that use the Enpal API (e.g. evcc, ioBroker) need the new key afterwards.\n\nConfirming requests the key now."
       },
       "api_psk_manual": {
         "title": "Enter an existing key",
@@ -209,6 +209,15 @@
         "abort": {
           "entry_not_found": "The integration entry could no longer be found."
         }
+      }
+    }
+  },
+  "selector": {
+    "api_psk_action": {
+      "options": {
+        "keep": "Keep the key",
+        "setup": "Set up the key again (new key from the box or enter one)",
+        "renew": "Renew the key (locks out all other clients)"
       }
     }
   }
