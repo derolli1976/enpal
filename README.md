@@ -152,8 +152,8 @@ Geräte entstehen nur für Komponenten, für die die Box Daten liefert. Ein neue
 Die Integration funktioniert **nur**, wenn die Enpal Box eine lokale Weboberfläche bereitstellt. Ob dies der Fall ist, lässt sich einfach testen:
 
 1. IP-Adresse der Enpal Box im Router ermitteln (z.B. `192.168.178.178`)
-2. Im Browser die URL `http://<ENPAL-IP>/deviceMessages` aufrufen
-3. Wenn eine Webseite wie folgt angezeigt wird, ist die Integration kompatibel:
+2. Im Browser die URL `http://<ENPAL-IP>` aufrufen. Neuere Firmware zeigt eine Startseite "Smart Energy Manager", ältere Firmware die Seite `http://<ENPAL-IP>/deviceMessages`.
+3. Wenn eine Webseite wie folgt angezeigt wird (hier die Seite "Device Messages"), ist die Integration kompatibel:
 
 <p align="left">
   <img src="./images/enpal_box_webseite.png" alt="Enpal Box Webseite" width="600"/>
@@ -288,7 +288,7 @@ Der Setup-Assistent führt durch folgende Schritte:
 
 #### Schritt 2: URL & Verbindung
 - Bei Auto-Discovery: Gefundene Enpal Box auswählen
-- Bei manueller Eingabe: URL eingeben (z.B. `http://192.168.178.178/deviceMessages`)
+- Bei manueller Eingabe: IP-Adresse oder URL der Box eingeben (z.B. `http://192.168.178.178`)
 - Die Verbindung wird automatisch getestet
 
 #### Schritt 3: Sensoren und Datenquelle konfigurieren
