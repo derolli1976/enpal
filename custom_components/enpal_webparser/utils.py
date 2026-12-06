@@ -571,11 +571,15 @@ def add_calculated_current_sensors(sensors: List[Dict[str, Any]]) -> List[Dict[s
         
         if not power_sensor or not voltage_sensor:
             continue
-            
+        # Enpal API mode keeps unavailable readings in the list (value None);
+        # never derive a current from them.
+        if not power_sensor.get("available", True) or not voltage_sensor.get("available", True):
+            continue
+
         try:
-            # Get numeric values as strings, then convert to float
-            power_str = get_numeric_value(power_sensor.get("value", ""))
-            voltage_str = get_numeric_value(voltage_sensor.get("value", ""))
+            # Values are strings in HTML mode and numbers in Enpal API mode.
+            power_str = get_numeric_value(str(power_sensor.get("value", "")))
+            voltage_str = get_numeric_value(str(voltage_sensor.get("value", "")))
             
             if not power_str or not voltage_str:
                 continue
