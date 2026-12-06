@@ -392,3 +392,97 @@ def test_wallbox_source_selector_translates_auto_only():
     for lang in ("en", "de"):
         data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
         assert data["selector"]["wallbox_source"]["options"]["auto"]
+
+
+# ---------------------------------------------------------------------------
+# Boxes without /deviceMessages, add-on hint
+# ---------------------------------------------------------------------------
+
+async def _status_only_server(with_page: bool):
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    app = web.Application()
+
+    async def _status(request):
+        return web.Response(text="0")
+
+    async def _page(request):
+        return web.Response(text="<h1>Device Messages</h1>", content_type="text/html")
+
+    app.router.add_get("/api/psk/status", _status)
+    if with_page:
+        app.router.add_get("/deviceMessages", _page)
+    server = TestServer(app)
+    await server.start_server()
+    return server
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_page, expected", [(True, (True, False)), (False, (False, True))])
+async def test_detect_box_interfaces(session, monkeypatch, with_page, expected):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    server = await _status_only_server(with_page)
+    try:
+        url = f"http://{server.host}:{server.port}/deviceMessages"
+        assert await config_flow.detect_box_interfaces(MagicMock(), url) == expected
+        assert await config_flow.validate_enpal_url(MagicMock(), url) is True
+    finally:
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_detect_box_interfaces_nothing_there(session, monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    assert await config_flow.detect_box_interfaces(MagicMock(), "http://127.0.0.1:1/deviceMessages") == (False, False)
+
+
+@pytest.mark.asyncio
+async def test_api_only_box_preselects_enpal_api(session, monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    server = await _status_only_server(with_page=False)
+    try:
+        flow = _config_flow()
+        flow.hass.config.language = "de"
+        result = await flow.async_step_configure({"url": f"http://{server.host}:{server.port}"})
+        assert result["step_id"] == "configure"
+        defaults = {str(k): k.default() for k in result["data_schema"].schema if hasattr(k, "default")}
+        assert defaults["data_source"] == "enpal_api"
+    finally:
+        await server.close()
+
+
+@pytest.mark.parametrize("source, shown", [
+    ("websocket", True), ("influxdb", True), ("enpal_api", True), ("html", False), ("auto", False),
+])
+def test_wallbox_addon_hint(source, shown):
+    from custom_components.enpal_webparser.config_flow import get_wallbox_addon_warning
+
+    hass = MagicMock()
+    hass.config.language = "de"
+    text = get_wallbox_addon_warning(hass, {"use_wallbox": True, "data_source": source})
+    assert bool(text) is shown
+    assert not get_wallbox_addon_warning(hass, {"use_wallbox": False, "data_source": source})
+
+
+def test_german_texts_use_informal_address():
+    import re
+
+    data = json.loads((TRANSLATIONS / "de.json").read_text(encoding="utf-8"))
+    formal = []
+
+    def _walk(node, path=""):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                _walk(value, f"{path}/{key}")
+        elif isinstance(node, str) and re.search(r"\b(Sie|Ihr|Ihre|Ihren|Ihrem|Ihrer|Ihnen)\b", node):
+            formal.append(path)
+
+    _walk(data)
+    assert formal == []

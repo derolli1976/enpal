@@ -3,21 +3,21 @@
     "step": {
       "user": {
         "title": "Enpal Solar Integration einrichten",
-        "description": "Wählen Sie, wie Sie Ihre Enpal-Solaranlage einrichten möchten.\n\nHinweis: Die automatische Erkennung durchsucht Ihr Netzwerk und kann 1-2 Minuten dauern. Bitte haben Sie während des Scans Geduld.",
+        "description": "Wähle, wie du deine Enpal Box einrichten möchtest.\n\nHinweis: Die automatische Erkennung durchsucht dein Netzwerk und kann 1–2 Minuten dauern.",
         "data": {
           "setup_mode": "Einrichtungsmethode"
         }
       },
       "discovery": {
         "title": "Gefundene Enpal-Geräte",
-        "description": "{discovered_count} Gerät(e) in Ihrem Netzwerk gefunden. Wählen Sie Ihr Gerät aus:",
+        "description": "{discovered_count} Gerät(e) in deinem Netzwerk gefunden. Wähle deine Enpal Box aus:",
         "data": {
           "discovered_device": "Enpal-Gerät auswählen"
         }
       },
       "manual": {
         "title": "Manuelle Einrichtung",
-        "description": "Geben Sie die URL der Web-Oberfläche Ihres Enpal-Geräts ein",
+        "description": "Gib die URL oder IP-Adresse deiner Enpal Box ein.",
         "data": {
           "url": "URL / IP-Adresse der Enpal Box"
         }
@@ -72,7 +72,7 @@
       "invalid_format": "Ungültige URL - sie muss mit http:// beginnen und eine gültige IP-Adresse oder Host enthalten.",
       "unreachable": "Die URL konnte nicht erreicht werden - bitte Verbindung und Adresse prüfen.",
       "wallbox_unreachable": "Die Wallbox-API ist nicht erreichbar. Stelle sicher, dass das Add-on läuft und erreichbar ist! Test: http://Homeassistant-IP-ADRESSE:36725/wallbox/status",
-      "no_devices_found": "Keine Enpal-Geräte in Ihrem Netzwerk gefunden. Bitte verwenden Sie die manuelle Einrichtung.",
+      "no_devices_found": "Keine Enpal Box in deinem Netzwerk gefunden. Nutze bitte die manuelle Einrichtung.",
       "influx_token_required": "Für die Datenquelle InfluxDB wird ein Zugriffstoken benötigt. Öffne ein Ticket über den Enpal Chatbot in der Enpal App und frage Token und Organisation an. Danach erscheinen die Eingabefelder unten im Formular.",
       "influx_unreachable": "Die InfluxDB der Box ist nicht erreichbar oder Token/Organisation/Bucket sind falsch. Prüfe die Werte und dass die Box eingeschaltet ist.",
       "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist geschlossen. Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",
@@ -80,7 +80,7 @@
       "api_not_supported": "Die Enpal Box bietet die Enpal API nicht an. Dafür ist eine neuere Firmware nötig.",
       "psk_not_configured": "Auf der Enpal Box ist noch kein Schlüssel eingerichtet. Hole einen neuen Schlüssel von der Box.",
       "psk_auth_failed": "Die Enpal Box hat den Schlüssel abgelehnt (Verbindung während des Handshakes beendet). Prüfe den Schlüssel oder hole einen neuen.",
-      "api_protocol_error": "Unerwartete Antwort der Enpal API. Bitte das Log prüfen.",
+      "api_protocol_error": "Unerwartete Antwort der Enpal API. Details stehen im Log.",
       "invalid_psk_format": "Der Schlüssel muss aus genau 64 Hex-Zeichen (0-9, a-f) bestehen."
     },
     "abort": {
@@ -157,9 +157,9 @@
       "api_not_supported": "Die Enpal Box bietet die Enpal API nicht an. Dafür ist eine neuere Firmware nötig.",
       "psk_not_configured": "Auf der Enpal Box ist noch kein Schlüssel eingerichtet. Hole einen neuen Schlüssel von der Box.",
       "psk_auth_failed": "Die Enpal Box hat den Schlüssel abgelehnt (Verbindung während des Handshakes beendet). Prüfe den Schlüssel oder hole einen neuen.",
-      "api_protocol_error": "Unerwartete Antwort der Enpal API. Bitte das Log prüfen.",
+      "api_protocol_error": "Unerwartete Antwort der Enpal API. Details stehen im Log.",
       "invalid_psk_format": "Der Schlüssel muss aus genau 64 Hex-Zeichen (0-9, a-f) bestehen.",
-      "renew_not_confirmed": "Bitte die Erneuerung bestätigen.",
+      "renew_not_confirmed": "Bestätige bitte die Erneuerung.",
       "renew_needs_connection": "Die Integration ist gerade nicht mit der Enpal API verbunden. Zum Erneuern ist eine funktionierende Verbindung nötig.",
       "renew_failed": "Die Enpal Box konnte den Schlüssel nicht erneuern; der bisherige Schlüssel bleibt gültig."
     }

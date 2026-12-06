@@ -70,6 +70,9 @@ _LOGGER = logging.getLogger(__name__)
 # the translations, so they follow the language of the user.
 DATA_SOURCES = ["auto", "websocket", "html", "influxdb", DATA_SOURCE_ENPAL_API]
 
+# Data sources whose wallbox control does not need the legacy add-on.
+NATIVE_WALLBOX_DATA_SOURCES = ("websocket", "influxdb", DATA_SOURCE_ENPAL_API)
+
 # Choice in the discovery step that leads to the manual URL entry ("none" was
 # used by earlier versions and is still accepted).
 MANUAL_CHOICE = "manual"
@@ -122,15 +125,36 @@ def sanitize_url(raw_url: str) -> tuple[str, str | None]:
     return url, None
 
 
-async def validate_enpal_url(hass, url: str) -> bool:
+async def detect_box_interfaces(hass, url: str) -> tuple[bool, bool]:
+    """Which interfaces the box offers: (deviceMessages page, Enpal API).
+
+    The Enpal API is only probed when the page does not answer, so boxes
+    whose firmware no longer serves /deviceMessages can still be set up.
+    """
+    session = async_get_clientsession(hass)
     try:
-        session = async_get_clientsession(hass)
         async with session.get(url, timeout=30) as response:
             _LOGGER.info("[Enpal] URL reachable, status: %s", response.status)
-            return response.status == 200
+            if response.status == 200:
+                return True, False
     except Exception as e:
         _LOGGER.warning("[Enpal] URL not reachable: %s", e)
-        return False
+
+    from .api.enpal_api_client import psk_status
+
+    try:
+        await psk_status(session, host_from_url(url), timeout=10)
+    except (EnpalApiError, ValueError) as err:
+        _LOGGER.debug("[Enpal] Enpal API status endpoint not available: %s", err)
+        return False, False
+    _LOGGER.info("[Enpal] No deviceMessages page, but the Enpal API answers at %s", url)
+    return False, True
+
+
+async def validate_enpal_url(hass, url: str) -> bool:
+    """Whether a box answers at the URL (deviceMessages page or Enpal API)."""
+    device_messages, enpal_api = await detect_box_interfaces(hass, url)
+    return device_messages or enpal_api
 
 
 async def validate_wallbox_api(hass) -> bool:
@@ -312,27 +336,27 @@ def get_firmware_warning(hass, version: str | None) -> str:
 def get_wallbox_addon_warning(hass, config: dict[str, Any]) -> str:
     """Build a localized hint to disable the legacy wallbox add-on.
 
-    Shown when WebSocket mode is active together with wallbox control, because
-    in that case the integration controls the wallbox natively and the legacy
-    add-on ("App") would send duplicate commands. Returns an empty string when
-    the hint is not relevant.
+    Shown when wallbox control is enabled with a data source that controls
+    the wallbox natively (WebSocket, InfluxDB, Enpal API), because the legacy
+    add-on ("App") would then send duplicate commands. Returns an empty string
+    when the hint is not relevant.
     """
     if not config.get("use_wallbox"):
         return ""
-    if config.get("data_source") != "websocket":
+    if config.get("data_source") not in NATIVE_WALLBOX_DATA_SOURCES:
         return ""
 
     language = hass.config.language or "en"
     if language == "de":
         return (
-            "ℹ️ Hinweis: Du nutzt den WebSocket-Modus mit aktiver Wallbox-Steuerung. "
-            "Die Wallbox wird dann direkt gesteuert. Deaktiviere das alte Wallbox "
-            "Add-on (die \"App\"), damit keine doppelten Befehle gesendet werden."
+            "ℹ️ Hinweis: Mit dieser Datenquelle steuert die Integration die Wallbox "
+            "direkt. Deaktiviere das alte Wallbox Add-on (die \"App\"), damit keine "
+            "doppelten Befehle gesendet werden."
         )
     return (
-        "ℹ️ Note: You are using WebSocket mode with wallbox control enabled. "
-        "The wallbox is controlled natively in this mode. Disable the legacy "
-        "wallbox add-on (the \"App\") to avoid sending duplicate commands."
+        "ℹ️ Note: With this data source the integration controls the wallbox "
+        "directly. Disable the legacy wallbox add-on (the \"App\") to avoid "
+        "sending duplicate commands."
     )
 
 
@@ -709,7 +733,10 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             url_input = user_input["url"]
             url_checked, error = sanitize_url(url_input)
             
-            if error or not await validate_enpal_url(self.hass, url_checked):
+            device_messages = enpal_api = False
+            if not error:
+                device_messages, enpal_api = await detect_box_interfaces(self.hass, url_checked)
+            if error or not (device_messages or enpal_api):
                 errors = {"url": error or "unreachable"}
                 return self.async_show_form(
                     step_id="manual",
@@ -721,6 +748,8 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             
             # Store validated URL for next step
             self._url = url_checked
+            # Box without deviceMessages page: only the Enpal API can work.
+            self._api_only = enpal_api and not device_messages
         
         config = {
             "url": getattr(self, "_url", DEFAULT_URL),
@@ -728,7 +757,9 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             "timeout": DEFAULT_TIMEOUT,
             "groups": DEFAULT_GROUPS,
             "use_wallbox": DEFAULT_USE_WALLBOX,
-            "data_source": "auto",
+            # "auto" never picks the Enpal API (beta); preselect it when it is
+            # the only interface the box offers.
+            "data_source": DATA_SOURCE_ENPAL_API if getattr(self, "_api_only", False) else "auto",
             "influx_token": "",
             "influx_org": "enpal",
             "influx_bucket": "solar",
