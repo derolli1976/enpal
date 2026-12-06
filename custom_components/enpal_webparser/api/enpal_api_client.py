@@ -1,0 +1,787 @@
+"""Client for the official local Enpal API (custom integration interface).
+
+The Enpal Box serves an encrypted WebSocket session once a pre-shared key
+(PSK) has been set up. Every WebSocket message is binary and carries one
+Noise transport message whose plaintext is a JSON object with a ``type``.
+
+This client keeps one long-lived session per config entry:
+
+* After the Noise handshake it enables the live value stream and keeps the
+  latest value per key. Changes are pushed to Home Assistant through the
+  data callback; ``fetch_data`` only returns the current state.
+* Request/response style messages (key list, wallbox control, PSK renewal)
+  are matched by a correlation id, may arrive in several parts and have a
+  timeout each.
+* Outgoing messages are rate limited, the connection is re-established with
+  a growing back-off, and pending requests fail cleanly when it drops.
+
+The PSK is a secret: it is never logged, not even shortened.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import itertools
+import json
+import logging
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Sequence
+from urllib.parse import urlsplit
+
+import aiohttp
+from noise.connection import NoiseConnection
+
+from .base import EnpalApiClient
+from .enpal_api_mapping import api_value_to_sensors, build_sensor_list
+
+_LOGGER = logging.getLogger(__name__)
+
+NOISE_SESSION_PROTOCOL = b"Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s"
+NOISE_ENROL_PROTOCOL = b"Noise_NN_25519_ChaChaPoly_BLAKE2s"
+
+STATUS_PATH = "/api/psk/status"
+ENROL_PATH = "/api/psk/enrol"
+SESSION_PATH = "/api/custom/session"
+
+PSK_LENGTH = 32
+# Noise limit of 65535 bytes minus the 16 byte authentication tag.
+MAX_PLAINTEXT = 65519
+# Upper bound of the enrolment window in seconds.
+MAX_ENROL_WINDOW = 600
+
+CHARGE_MODES = ("eco", "fast", "solar", "smart")
+
+DATA_SOURCE = "enpal_api"
+
+
+# ---------------------------------------------------------------------------
+# Errors
+# ---------------------------------------------------------------------------
+
+class EnpalApiError(Exception):
+    """Base class of all errors of the Enpal API client."""
+
+
+class CannotConnect(EnpalApiError):
+    """The box is not reachable (network, timeout, connection lost)."""
+
+
+class ApiNotSupported(EnpalApiError):
+    """The box does not serve the Enpal API (firmware too old)."""
+
+
+class PskNotConfigured(EnpalApiError):
+    """The session endpoint answers 404: no PSK has been set up yet."""
+
+
+class PskAuthFailed(EnpalApiError):
+    """The box dropped the connection during the handshake.
+
+    The box gives no explicit answer for a wrong PSK; it only closes the
+    WebSocket. Since the HTTP upgrade succeeded before, a wrong PSK is the
+    most likely cause.
+    """
+
+
+class EnrolmentClosed(EnpalApiError):
+    """The PSK setup window is not open."""
+
+
+class ProtocolError(EnpalApiError):
+    """The box sent something this client does not understand."""
+
+
+class RequestTimeout(EnpalApiError):
+    """No (complete) answer to a request in time."""
+
+
+class RequestFailed(EnpalApiError):
+    """The box answered a request with an ``error`` message."""
+
+    def __init__(self, code: str, message: Optional[str] = None):
+        super().__init__(f"{code}: {message}" if message else code)
+        self.code = code
+        self.message = message
+
+
+class WallboxError(EnpalApiError):
+    """A wallbox request was answered with an error (unavailable/failed)."""
+
+    def __init__(self, code: str, message: Optional[str] = None):
+        super().__init__(f"{code}: {message}" if message else code)
+        self.code = code
+        self.message = message
+
+
+# Errors that count towards "the PSK is probably wrong".
+AUTH_ERRORS = (PskAuthFailed, PskNotConfigured)
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def host_from_url(url: str) -> str:
+    """'http://192.168.1.5/deviceMessages' -> '192.168.1.5' (port/IPv6 kept)."""
+    text = (url or "").strip()
+    if "://" not in text:
+        text = "http://" + text
+    netloc = urlsplit(text).netloc
+    if not netloc:
+        raise ValueError("no host in URL")
+    return netloc
+
+
+def parse_psk(text: str) -> bytes:
+    """Validate a PSK given as 64 hexadecimal digits."""
+    cleaned = (text or "").strip().lower()
+    if len(cleaned) != 2 * PSK_LENGTH:
+        raise ValueError("PSK must be 64 hexadecimal digits")
+    try:
+        return bytes.fromhex(cleaned)
+    except ValueError:
+        raise ValueError("PSK must be 64 hexadecimal digits") from None
+
+
+_NETWORK_ERRORS = (aiohttp.ClientError, asyncio.TimeoutError, TimeoutError, OSError)
+
+
+async def psk_status(session: aiohttp.ClientSession, host: str, timeout: float = 10) -> int:
+    """Seconds the PSK setup window is still open (0 = closed)."""
+    url = f"http://{host}{STATUS_PATH}"
+    try:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
+            if resp.status == 404:
+                raise ApiNotSupported("PSK status endpoint not found")
+            if resp.status != 200:
+                raise ProtocolError(f"PSK status: HTTP {resp.status}")
+            text = (await resp.text()).strip()
+    except EnpalApiError:
+        raise
+    except _NETWORK_ERRORS as err:
+        raise CannotConnect(f"PSK status not reachable: {type(err).__name__}") from err
+    try:
+        return max(0, int(float(text)))
+    except ValueError:
+        raise ProtocolError("PSK status: answer is not a number") from None
+
+
+def is_psk_status_answer(text: str) -> bool:
+    """Whether a body looks like an answer of the PSK status endpoint."""
+    stripped = (text or "").strip()
+    return stripped.isdigit() and int(stripped) <= MAX_ENROL_WINDOW
+
+
+async def enrol(session: aiohttp.ClientSession, host: str, timeout: float = 15) -> bytes:
+    """Run the unauthenticated key exchange and return the new PSK.
+
+    Every enrolment makes the box generate a fresh PSK and invalidates the
+    previous one for all clients.
+    """
+    url = f"ws://{host}{ENROL_PATH}"
+    try:
+        async with asyncio.timeout(timeout):
+            ws = await session.ws_connect(url, autoping=True)
+    except aiohttp.WSServerHandshakeError as err:
+        if err.status in (403, 404, 410):
+            raise EnrolmentClosed(f"enrolment endpoint answered HTTP {err.status}") from err
+        raise ProtocolError(f"enrolment: HTTP {err.status}") from err
+    except _NETWORK_ERRORS as err:
+        raise CannotConnect(f"enrolment not reachable: {type(err).__name__}") from err
+
+    try:
+        noise = NoiseConnection.from_name(NOISE_ENROL_PROTOCOL)
+        noise.set_as_initiator()
+        noise.start_handshake()
+        try:
+            await ws.send_bytes(bytes(noise.write_message()))
+            async with asyncio.timeout(timeout):
+                msg = await ws.receive()
+        except _NETWORK_ERRORS as err:
+            raise EnrolmentClosed("connection closed during enrolment") from err
+        if msg.type != aiohttp.WSMsgType.BINARY:
+            raise EnrolmentClosed("box closed the enrolment without a key")
+        try:
+            psk = bytes(noise.read_message(bytes(msg.data)))
+        except Exception as err:  # noqa: BLE001 - any Noise failure
+            raise ProtocolError("enrolment answer could not be decrypted") from err
+        if len(psk) != PSK_LENGTH:
+            raise ProtocolError(f"enrolment returned {len(psk)} bytes instead of {PSK_LENGTH}")
+        return psk
+    finally:
+        if not ws.closed:
+            await ws.close()
+
+
+class RateLimiter:
+    """Allow at most ``max_calls`` within any ``period`` seconds."""
+
+    def __init__(self, max_calls: int = 4, period: float = 1.1,
+                 clock: Callable[[], float] = time.monotonic):
+        self._max_calls = max_calls
+        self._period = period
+        self._clock = clock
+        self._times: deque = deque()
+        self._lock = asyncio.Lock()
+
+    async def acquire(self) -> None:
+        async with self._lock:
+            while True:
+                now = self._clock()
+                while self._times and now - self._times[0] >= self._period:
+                    self._times.popleft()
+                if len(self._times) < self._max_calls:
+                    self._times.append(now)
+                    return
+                await asyncio.sleep(self._period - (now - self._times[0]))
+
+
+class NoiseChannel:
+    """An established, encrypted session on top of a WebSocket."""
+
+    def __init__(self, ws: aiohttp.ClientWebSocketResponse, noise: NoiseConnection):
+        self._ws = ws
+        self._noise = noise
+        # Encryption uses a nonce counter: messages must leave in the order
+        # they were encrypted, so encrypt+send is one critical section.
+        self._send_lock = asyncio.Lock()
+
+    @property
+    def closed(self) -> bool:
+        return self._ws.closed
+
+    async def send(self, message: Dict[str, Any]) -> None:
+        plaintext = json.dumps(message, separators=(",", ":")).encode("utf-8")
+        if len(plaintext) > MAX_PLAINTEXT:
+            raise ProtocolError(f"message of {len(plaintext)} bytes exceeds the limit")
+        async with self._send_lock:
+            try:
+                await self._ws.send_bytes(bytes(self._noise.encrypt(plaintext)))
+            except _NETWORK_ERRORS as err:
+                raise CannotConnect(f"send failed: {type(err).__name__}") from err
+
+    async def receive(self) -> Optional[Dict[str, Any]]:
+        """Next decrypted message, or None once the box closed the session."""
+        while True:
+            msg = await self._ws.receive()
+            if msg.type == aiohttp.WSMsgType.BINARY:
+                try:
+                    plaintext = bytes(self._noise.decrypt(bytes(msg.data)))
+                except Exception as err:  # noqa: BLE001 - any Noise failure
+                    raise ProtocolError("message could not be decrypted") from err
+                try:
+                    message = json.loads(plaintext.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError) as err:
+                    raise ProtocolError("message is not valid JSON") from err
+                if not isinstance(message, dict):
+                    raise ProtocolError("message is not a JSON object")
+                return message
+            if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING,
+                            aiohttp.WSMsgType.CLOSED):
+                return None
+            if msg.type == aiohttp.WSMsgType.ERROR:
+                raise CannotConnect(f"WebSocket error: {type(msg.data).__name__}")
+            if msg.type == aiohttp.WSMsgType.TEXT:
+                raise ProtocolError("unexpected text frame")
+            # PING/PONG are answered by aiohttp itself.
+
+    async def close(self) -> None:
+        if not self._ws.closed:
+            try:
+                await self._ws.close()
+            except Exception:  # noqa: BLE001 - best effort
+                pass
+
+
+async def open_session(
+    session: aiohttp.ClientSession,
+    host: str,
+    psk: bytes,
+    timeout: float = 10,
+    heartbeat: Optional[float] = 120,
+) -> NoiseChannel:
+    """Open the session endpoint and run the NNpsk0 handshake."""
+    url = f"ws://{host}{SESSION_PATH}"
+    try:
+        async with asyncio.timeout(timeout):
+            ws = await session.ws_connect(url, heartbeat=heartbeat, autoping=True)
+    except aiohttp.WSServerHandshakeError as err:
+        if err.status == 404:
+            raise PskNotConfigured("session endpoint answered 404") from err
+        raise ProtocolError(f"session endpoint answered HTTP {err.status}") from err
+    except _NETWORK_ERRORS as err:
+        raise CannotConnect(f"box not reachable: {type(err).__name__}") from err
+
+    noise = NoiseConnection.from_name(NOISE_SESSION_PROTOCOL)
+    noise.set_psks(psk)
+    noise.set_as_initiator()
+    noise.start_handshake()
+    try:
+        try:
+            await ws.send_bytes(bytes(noise.write_message()))
+            async with asyncio.timeout(timeout):
+                msg = await ws.receive()
+        except (asyncio.TimeoutError, TimeoutError) as err:
+            raise ProtocolError("no handshake answer") from err
+        except _NETWORK_ERRORS as err:
+            raise PskAuthFailed("connection dropped during the handshake") from err
+        if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING,
+                        aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
+            raise PskAuthFailed("connection closed during the handshake")
+        if msg.type != aiohttp.WSMsgType.BINARY:
+            raise ProtocolError("unexpected handshake answer")
+        try:
+            noise.read_message(bytes(msg.data))
+        except Exception as err:  # noqa: BLE001 - any Noise failure
+            raise ProtocolError("handshake answer could not be verified") from err
+        if not noise.handshake_finished:
+            raise ProtocolError("handshake did not finish")
+    except BaseException:
+        if not ws.closed:
+            await ws.close()
+        raise
+    return NoiseChannel(ws, noise)
+
+
+@dataclass
+class _Pending:
+    future: asyncio.Future
+    expected_type: str
+    items: List[Any] = field(default_factory=list)
+
+
+_SPLIT_RESPONSES = {
+    "allValueKeysResponse": "keys",
+    "valuesResponse": "results",
+}
+
+KeysCallback = Callable[[List[Dict[str, Any]]], Awaitable[None]]
+
+
+# ---------------------------------------------------------------------------
+# Client
+# ---------------------------------------------------------------------------
+
+class EnpalLocalApiClient(EnpalApiClient):
+    """Push client for the official Enpal API."""
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        base_url: str,
+        psk: bytes,
+        excluded_groups: Optional[List[str]] = None,
+        on_keys: Optional[KeysCallback] = None,
+        *,
+        request_timeout: float = 15,
+        handshake_timeout: float = 10,
+        settle_time: float = 1.0,
+        snapshot_timeout: float = 10.0,
+        connect_wait: float = 25.0,
+        backoff: Sequence[float] = (2, 5, 10, 30, 60, 120, 300),
+        heartbeat: Optional[float] = 120,
+        rate_limiter: Optional[RateLimiter] = None,
+    ):
+        if len(psk) != PSK_LENGTH:
+            raise ValueError("PSK must be 32 bytes")
+        self._session = session
+        self._host = host_from_url(base_url)
+        self._psk = psk
+        self.excluded_groups = list(excluded_groups or [])
+        self._on_keys = on_keys
+        self._request_timeout = request_timeout
+        self._handshake_timeout = handshake_timeout
+        self._settle_time = settle_time
+        self._snapshot_timeout = snapshot_timeout
+        self._connect_wait = connect_wait
+        self._backoff = tuple(backoff)
+        self._heartbeat = heartbeat
+        self._limiter = rate_limiter or RateLimiter()
+
+        self._data_callback: Optional[Callable[[Dict], Awaitable[None]]] = None
+        self._channel: Optional[NoiseChannel] = None
+        self._runner: Optional[asyncio.Task] = None
+        self._tasks: set = set()
+        self._attempt_done = asyncio.Event()
+        self._closing = False
+        self._connected = False
+        self._ever_ready = False
+        self._session_ready = False
+        self._renewing = False
+
+        self._corr_ids = itertools.count(1)
+        self._pending: Dict[int, _Pending] = {}
+
+        self._raw: Dict[str, Dict[str, Any]] = {}
+        self._sensors_by_key: Dict[str, List[Dict[str, Any]]] = {}
+        self._sensor_list: Optional[List[Dict[str, Any]]] = None
+        self._first_values_at: Optional[float] = None
+        self._last_values_at: float = 0.0
+        self._known_keys: Optional[List[Dict[str, Any]]] = None
+
+        self.auth_failures = 0
+        self.last_error: Optional[EnpalApiError] = None
+        self.connections = 0
+
+    # -- properties -----------------------------------------------------
+
+    @property
+    def host(self) -> str:
+        return self._host
+
+    @property
+    def known_keys(self) -> Optional[List[Dict[str, Any]]]:
+        return self._known_keys
+
+    def raw_value(self, key: str) -> Optional[Dict[str, Any]]:
+        """Latest value message of a key as sent by the box."""
+        return self._raw.get(key)
+
+    def status_counts(self) -> Dict[str, int]:
+        counts: Dict[str, int] = {}
+        for value in self._raw.values():
+            status = str(value.get("status", "available"))
+            counts[status] = counts.get(status, 0) + 1
+        return counts
+
+    # -- EnpalApiClient interface ---------------------------------------
+
+    def set_data_callback(self, callback: Optional[Callable[[Dict], Awaitable[None]]]) -> None:
+        self._data_callback = callback
+
+    async def connect(self) -> bool:
+        """Start the session task and wait for the first snapshot.
+
+        Reconnects happen in the background; once the task runs this only
+        reports the current state instead of blocking the coordinator.
+        """
+        if self._runner is not None and not self._runner.done():
+            return self._connected
+        self._closing = False
+        self._attempt_done.clear()
+        self._runner = asyncio.create_task(self._run(), name=f"enpal_api_{self._host}")
+        try:
+            async with asyncio.timeout(self._connect_wait):
+                await self._attempt_done.wait()
+        except (asyncio.TimeoutError, TimeoutError):
+            _LOGGER.warning("[Enpal API] No complete snapshot from %s within %.0fs",
+                            self._host, self._connect_wait)
+        return self._connected
+
+    async def fetch_data(self) -> Dict:
+        if not self._ever_ready:
+            raise RuntimeError("No data from the Enpal API yet")
+        return {"sensors": self.sensors(), "source": DATA_SOURCE}
+
+    async def close(self) -> None:
+        self._closing = True
+        runner, self._runner = self._runner, None
+        if runner is not None and not runner.done():
+            runner.cancel()
+            try:
+                await runner
+            except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                pass
+        for task in list(self._tasks):
+            task.cancel()
+        if self._channel is not None:
+            await self._channel.close()
+            self._channel = None
+        self._fail_pending(CannotConnect("client closed"))
+        self._connected = False
+
+    def is_connected(self) -> bool:
+        return self._connected
+
+    def sensors(self) -> List[Dict[str, Any]]:
+        if self._sensor_list is None:
+            self._sensor_list = build_sensor_list(self._sensors_by_key)
+        return self._sensor_list
+
+    # -- requests -------------------------------------------------------
+
+    async def request(self, message_type: str, payload: Optional[Dict[str, Any]] = None,
+                      timeout: Optional[float] = None) -> Any:
+        """Send a request and wait for its (assembled) response.
+
+        Split responses (key list, values) return the joined items; all
+        other responses return the message itself.
+        """
+        if self._channel is None or self._channel.closed:
+            raise CannotConnect("not connected")
+        corr_id = next(self._corr_ids)
+        future = asyncio.get_running_loop().create_future()
+        expected = message_type[: -len("Request")] + "Response"
+        self._pending[corr_id] = _Pending(future, expected)
+        try:
+            await self._send({"type": message_type, "corrId": corr_id, **(payload or {})})
+            async with asyncio.timeout(timeout or self._request_timeout):
+                return await future
+        except (asyncio.TimeoutError, TimeoutError):
+            raise RequestTimeout(f"no answer to {message_type}") from None
+        finally:
+            self._pending.pop(corr_id, None)
+
+    async def get_all_keys(self) -> List[Dict[str, Any]]:
+        keys = await self.request("allValueKeysRequest")
+        return [k for k in keys if isinstance(k, dict) and isinstance(k.get("key"), str)]
+
+    async def get_values(self, keys: List[str]) -> List[Dict[str, Any]]:
+        return await self.request("valuesRequest", {"keys": list(keys)})
+
+    async def get_charge_mode(self) -> Optional[str]:
+        response = await self.request("chargeModeRequest")
+        self._raise_wallbox_error(response)
+        return response.get("chargeMode")
+
+    async def set_charge_mode(self, mode: str) -> None:
+        if mode not in CHARGE_MODES:
+            raise ValueError(f"unknown charge mode {mode}")
+        self._raise_wallbox_error(
+            await self.request("setChargeModeRequest", {"chargeMode": mode})
+        )
+
+    async def start_charging(self) -> None:
+        self._raise_wallbox_error(await self.request("startChargingRequest"))
+
+    async def stop_charging(self) -> None:
+        self._raise_wallbox_error(await self.request("stopChargingRequest"))
+
+    async def renew_psk(self) -> str:
+        """Let the box generate a new PSK and return it as hex.
+
+        The box persists the new key before answering and then closes every
+        session. The client switches to the new key right away, so the
+        reconnect that follows already uses it.
+        """
+        self._renewing = True
+        try:
+            response = await self.request("renewPskRequest")
+            psk_hex = response.get("psk")
+            try:
+                new_psk = parse_psk(psk_hex)
+            except (ValueError, AttributeError):
+                raise ProtocolError("renewal answer carries no valid PSK") from None
+        except BaseException:
+            self._renewing = False
+            raise
+        self._psk = new_psk
+        _LOGGER.info("[Enpal API] PSK renewed; the box closes all sessions now")
+        return psk_hex.strip().lower()
+
+    @staticmethod
+    def _raise_wallbox_error(response: Dict[str, Any]) -> None:
+        error = response.get("error")
+        if error:
+            if not isinstance(error, dict):
+                raise WallboxError("failed")
+            raise WallboxError(str(error.get("code", "failed")), error.get("message"))
+
+    # -- session handling -----------------------------------------------
+
+    async def _run(self) -> None:
+        attempt = 0
+        previous_error: Optional[type] = None
+        while not self._closing:
+            self._session_ready = False
+            try:
+                await self._session_once()
+                if not self._closing:
+                    _LOGGER.info("[Enpal API] Session to %s closed by the box", self._host)
+            except asyncio.CancelledError:
+                raise
+            except EnpalApiError as err:
+                self.last_error = err
+                if isinstance(err, AUTH_ERRORS):
+                    self.auth_failures += 1
+                level = logging.WARNING if type(err) is not previous_error else logging.DEBUG
+                _LOGGER.log(level, "[Enpal API] Session to %s failed: %s (%s)",
+                            self._host, err, type(err).__name__)
+                previous_error = type(err)
+            except Exception as err:  # noqa: BLE001 - keep the task alive
+                self.last_error = ProtocolError(str(err))
+                _LOGGER.exception("[Enpal API] Unexpected error in session to %s", self._host)
+            finally:
+                self._on_disconnect()
+                self._attempt_done.set()
+            if self._closing:
+                break
+            if self._session_ready:
+                attempt = 0
+                previous_error = None
+            if self._renewing:
+                delay = 1.0
+            else:
+                delay = self._backoff[min(attempt, len(self._backoff) - 1)]
+                attempt += 1
+            _LOGGER.debug("[Enpal API] Reconnecting to %s in %.0fs", self._host, delay)
+            await asyncio.sleep(delay)
+
+    async def _session_once(self) -> None:
+        channel = await open_session(
+            self._session, self._host, self._psk,
+            timeout=self._handshake_timeout, heartbeat=self._heartbeat,
+        )
+        self._channel = channel
+        self.connections += 1
+        self.auth_failures = 0
+        self.last_error = None
+        self._first_values_at = None
+        _LOGGER.info("[Enpal API] Session to %s established", self._host)
+
+        opened = time.monotonic()
+        snapshot = self._spawn(self._await_snapshot(opened))
+        setup = self._spawn(self._after_connect())
+        try:
+            while True:
+                message = await channel.receive()
+                if message is None:
+                    return
+                self._dispatch(message)
+        finally:
+            for task in (snapshot, setup):
+                task.cancel()
+            await channel.close()
+
+    async def _after_connect(self) -> None:
+        try:
+            await self._send({"type": "startValueStream"})
+        except EnpalApiError as err:
+            _LOGGER.debug("[Enpal API] Could not start the value stream: %s", err)
+            return
+        try:
+            keys = await self.get_all_keys()
+        except EnpalApiError as err:
+            _LOGGER.info("[Enpal API] Key list not available: %s", err)
+            return
+        self._known_keys = keys
+        if self._on_keys is not None:
+            try:
+                await self._on_keys(keys)
+            except Exception:  # noqa: BLE001 - never break the session
+                _LOGGER.exception("[Enpal API] Key list callback failed")
+
+    async def _await_snapshot(self, opened: float) -> None:
+        """Mark the session ready once the initial snapshot has arrived.
+
+        The stream starts with all known values, possibly split over several
+        messages, but nothing marks its end. Wait until the first values came
+        in and the stream has been quiet for ``settle_time`` (or give up
+        waiting after ``snapshot_timeout``).
+        """
+        while True:
+            await asyncio.sleep(min(0.1, self._settle_time / 2))
+            now = time.monotonic()
+            if (self._first_values_at is not None
+                    and now - self._last_values_at >= self._settle_time):
+                break
+            if now - opened >= self._snapshot_timeout:
+                if self._first_values_at is None:
+                    _LOGGER.warning("[Enpal API] No values received from %s", self._host)
+                break
+        self._session_ready = True
+        self._ever_ready = True
+        self._connected = True
+        self._renewing = False
+        self._attempt_done.set()
+        await self._push()
+
+    def _on_disconnect(self) -> None:
+        self._connected = False
+        self._channel = None
+        self._fail_pending(CannotConnect("connection lost"))
+
+    def _fail_pending(self, error: Exception) -> None:
+        pending, self._pending = self._pending, {}
+        for entry in pending.values():
+            if not entry.future.done():
+                entry.future.set_exception(error)
+
+    def _spawn(self, coro) -> asyncio.Task:
+        task = asyncio.create_task(coro)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    async def _send(self, message: Dict[str, Any]) -> None:
+        await self._limiter.acquire()
+        channel = self._channel
+        if channel is None or channel.closed:
+            raise CannotConnect("not connected")
+        await channel.send(message)
+
+    # -- incoming messages ----------------------------------------------
+
+    def _dispatch(self, message: Dict[str, Any]) -> None:
+        message_type = message.get("type")
+        if message_type == "values":
+            self._on_values(message.get("values"))
+        elif message_type == "error":
+            self._on_error(message)
+        elif isinstance(message_type, str) and message_type.endswith("Response"):
+            self._on_response(message_type, message)
+        else:
+            _LOGGER.debug("[Enpal API] Ignoring message of type %r", message_type)
+
+    def _on_values(self, values: Any) -> None:
+        if not isinstance(values, list):
+            return
+        now = time.monotonic()
+        if self._first_values_at is None:
+            self._first_values_at = now
+        self._last_values_at = now
+        changed = False
+        for value in values:
+            if not isinstance(value, dict):
+                continue
+            key = value.get("key")
+            if not isinstance(key, str) or not key:
+                continue
+            self._raw[key] = value
+            sensors = api_value_to_sensors(value, self.excluded_groups,
+                                           self._sensors_by_key.get(key))
+            if sensors:
+                self._sensors_by_key[key] = sensors
+                changed = True
+        if changed:
+            self._sensor_list = None
+            if self._session_ready:
+                self._spawn(self._push())
+
+    def _on_response(self, message_type: str, message: Dict[str, Any]) -> None:
+        entry = self._pending.get(message.get("corrId"))
+        if entry is None or entry.future.done():
+            _LOGGER.debug("[Enpal API] Unexpected %s (corrId %r)", message_type, message.get("corrId"))
+            return
+        if message_type != entry.expected_type:
+            entry.future.set_exception(
+                ProtocolError(f"expected {entry.expected_type}, got {message_type}")
+            )
+            return
+        items_field = _SPLIT_RESPONSES.get(message_type)
+        if items_field is None:
+            entry.future.set_result(message)
+            return
+        items = message.get(items_field)
+        if isinstance(items, list):
+            entry.items.extend(items)
+        if message.get("last") is True:
+            entry.future.set_result(entry.items)
+
+    def _on_error(self, message: Dict[str, Any]) -> None:
+        error = RequestFailed(str(message.get("code", "unknown")), message.get("message"))
+        entry = self._pending.get(message.get("corrId"))
+        if entry is not None and not entry.future.done():
+            entry.future.set_exception(error)
+            return
+        _LOGGER.warning("[Enpal API] Box reported an error: %s", error)
+
+    async def _push(self) -> None:
+        if self._data_callback is None:
+            return
+        try:
+            await self._data_callback({"sensors": self.sensors(), "source": DATA_SOURCE})
+        except Exception:  # noqa: BLE001 - never break the session
+            _LOGGER.exception("[Enpal API] Push callback failed")
