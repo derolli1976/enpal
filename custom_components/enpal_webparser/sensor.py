@@ -527,6 +527,12 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
         now = datetime.now()
         for sensor in self._coordinator.data:
             if make_id(sensor["name"]) == self._active_source_uid:
+                if not sensor.get("available", True) or sensor.get("value") is None:
+                    # Enpal API mode: the reading is missing. Accrue nothing
+                    # and restart the time base, otherwise the next reading
+                    # would be multiplied by the whole gap (phantom spike).
+                    self._last_update_time = None
+                    break
                 try:
                     power_watt = float(sensor["value"])
 
