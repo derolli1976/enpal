@@ -222,3 +222,21 @@ async def test_diagnostics_redact_psk_and_values():
         assert api["connected"] is True
         assert api["values"]["Power.DC.Total"]["unit"] == "W"
         assert {"psk", "influx_token"} <= TO_REDACT
+
+
+@pytest.mark.asyncio
+async def test_select_resets_pending_option_when_box_rejects():
+    from unittest.mock import AsyncMock
+
+    from custom_components.enpal_webparser.select import EnpalWallboxModeSelect
+
+    client = MagicMock()
+    client.call_and_refresh_sensors = AsyncMock(side_effect=HomeAssistantError("rejected"))
+    select = EnpalWallboxModeSelect(MagicMock(), client)
+    select.async_write_ha_state = MagicMock()
+    select._current_option = "Solar"
+
+    with pytest.raises(HomeAssistantError):
+        await select.async_select_option("Eco")
+    assert select._pending_change is None
+    assert select.current_option == "Solar"

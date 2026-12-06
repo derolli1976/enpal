@@ -494,3 +494,17 @@ def test_duplicate_ids_keep_first():
 def test_key_pattern_rejects_known_keys_with_dash():
     rejected = sorted(k for k in SENSOR_KEY_GROUPS if not key_matches_spec_pattern(k))
     assert rejected == [f"LTE.Fail-over.Message.{i}" for i in range(5)]
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("1.10", "1.10"),
+    ("0123", "0123"),
+    ("2.3.1", "2.3.1"),
+    (3, 3),
+    (1.10, 1.1),
+])
+def test_strings_stay_strings_numbers_stay_numbers(raw, expected):
+    sensor = _one({"status": "available", "key": "Version.SW.Wallbox", "value": raw,
+                   "deviceType": "wallbox", "timestamp": "2026-03-01T10:00:00.000Z"})
+    assert sensor["value"] == expected
+    assert type(sensor["value"]) is type(expected)

@@ -21,6 +21,7 @@ import asyncio
 import logging
 
 from homeassistant.components.select import SelectEntity
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .const import DOMAIN, WALLBOX_LEGACY_MODE_MAP, WALLBOX_MODE_MAP
@@ -127,8 +128,14 @@ class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
         self._pending_change = option
         self.async_write_ha_state()
 
-        # Call API and refresh sensors
-        await self._api_client.call_and_refresh_sensors(
-            f"/set_{key}",
-            sensor_entities=["sensor.wallbox_lademodus"]
-        )
+        # Call API and refresh sensors. The Enpal API client raises when the
+        # box rejects the change; do not keep showing the rejected option.
+        try:
+            await self._api_client.call_and_refresh_sensors(
+                f"/set_{key}",
+                sensor_entities=["sensor.wallbox_lademodus"]
+            )
+        except HomeAssistantError:
+            self._pending_change = None
+            self.async_write_ha_state()
+            raise

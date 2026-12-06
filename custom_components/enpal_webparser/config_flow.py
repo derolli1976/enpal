@@ -551,6 +551,9 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
                 self.hass.config_entries.async_update_entry(
                     entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
                 )
+                # Reload right away: after a failed setup there is no update
+                # listener, and the dialog below may simply be closed.
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
                 self._api_shown_psk = psk_hex
                 return await self.async_step_api_psk_show()
             return self.async_update_reload_and_abort(

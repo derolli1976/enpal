@@ -216,7 +216,9 @@ def api_value_to_sensors(
     value_clean, unit = normalize_value_and_unit(combined, unit, device_class, DEFAULT_UNITS)
 
     sensor = _base_fields(friendly_name(group, key), group, enabled, timestamp, raw_key)
-    sensor["value"] = _to_number(value_clean)
+    # Numbers stay numbers, strings stay strings: version or serial texts
+    # like "1.10" or "0123" must not turn into 1.1 or 123.
+    sensor["value"] = _to_number(value_clean) if isinstance(raw_value, (int, float)) else value_clean
     sensor["unit"] = unit
     sensor["device_class"] = device_class
     uid = make_id(sensor["name"])
