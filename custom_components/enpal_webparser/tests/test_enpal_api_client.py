@@ -561,7 +561,7 @@ async def test_renew_psk_failure_keeps_old_key():
 
 @pytest.mark.asyncio
 async def test_rate_limited_requests_are_sent_again():
-    """A burst without limiter is turned away in part; the client repeats it."""
+    """Part of a burst without limiter is declined; the client repeats it."""
     async with _box_and_client(box_rate_limit=4, rate_limit_pause=1.0) as (box, client):
         await client.connect()
         await asyncio.sleep(1.1)  # start-up messages out of the window

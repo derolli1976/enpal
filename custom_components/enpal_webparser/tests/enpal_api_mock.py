@@ -214,7 +214,7 @@ class MockEnpalBox:
                 while times and now - times[0] >= self.rate_period:
                     times.popleft()
                 if len(times) >= self.rate_limit:
-                    # Turned away: not processed and not counted.
+                    # Declined: neither processed nor counted.
                     self.rate_limited += 1
                     answer = {"type": "error", "code": "rateLimited",
                               "message": "Too many messages."}

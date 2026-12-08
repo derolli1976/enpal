@@ -55,7 +55,7 @@ MAX_ENROL_WINDOW = 600
 CLOSE_CODE_PSK_REJECTED = 4001
 # Interval of the client's WebSocket ping in seconds.
 DEFAULT_HEARTBEAT = 30
-# Retries of a request the box turned away for exceeding the rate limit.
+# Retries of a request the box declined because of the rate limit.
 RATE_LIMIT_RETRIES = 2
 
 CHARGE_MODES = ("eco", "fast", "solar", "smart")
@@ -617,8 +617,8 @@ class EnpalLocalApiClient(EnpalApiClient):
         """Send a request and wait for its (assembled) response.
 
         Split responses (key list, values) return the joined items; all
-        other responses return the message itself. A request the box turned
-        away for exceeding the rate limit was not processed and is sent again
+        other responses return the message itself. A request the box declined
+        because of the rate limit was not processed and is sent again
         after a short pause.
         """
         for attempt in range(RATE_LIMIT_RETRIES + 1):
