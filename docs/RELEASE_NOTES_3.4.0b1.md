@@ -26,13 +26,15 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 
 > ⚠️ Es gibt nur **einen** Schlüssel für alle Programme. Ein neu angeforderter oder erneuerter Schlüssel macht den bisherigen ungültig, andere Programme (evcc, ioBroker, …) brauchen dann den neuen. Die Integration zeigt einen neuen Schlüssel deshalb **einmal** an. Er wird sofort gespeichert und erscheint nie im Log oder in der Diagnose.
 
-**Schlüssel abgelehnt:** Lehnt die Box den Schlüssel mehrfach hintereinander ab, meldet Home Assistant "Neu-Authentifizierung erforderlich" und führt durch die Einrichtung. Die Entitäten werden nicht stillschweigend `unavailable`.
+**Schlüssel abgelehnt:** Die Box meldet einen abgelehnten Schlüssel ausdrücklich. Lehnt sie ihn mehrfach hintereinander ab, meldet Home Assistant "Neu-Authentifizierung erforderlich" und führt durch die Einrichtung. Die Entitäten werden nicht stillschweigend `unavailable`. Netzwerkprobleme oder ein Neustart der Box lösen keine Neu-Authentifizierung aus, die Integration verbindet sich dann einfach neu.
 
-**Schlüssel erneuern:** In den Optionen unter "Schlüssel der Enpal API" → "PSK erneuern". Nach einer ausdrücklichen Bestätigung erzeugt die Box einen neuen Schlüssel und trennt alle Verbindungen. Die Integration speichert ihn sofort und verbindet sich neu. Eine automatische Erneuerung gibt es nicht.
+**Schlüssel erneuern:** In den Optionen unter "Schlüssel der Enpal API" → "PSK erneuern". Nach einer ausdrücklichen Bestätigung erzeugt die Box einen neuen Schlüssel und trennt alle Verbindungen. Die Integration speichert ihn sofort und verbindet sich neu. Bis sich ein Programm mit dem neuen Schlüssel verbunden hat, bleibt der bisherige gültig (höchstens 24 Stunden). Geht die Antwort der Box verloren, ist die Integration also nicht ausgesperrt. Eine automatische Erneuerung gibt es nicht.
+
+**Verbindungslimit:** Die Box erlaubt höchstens 8 gleichzeitige Verbindungen, auch kurze Abfragen von Skripten zählen mit. Ist das Limit erreicht, zeigt der Assistent einen eigenen Hinweis, und im Betrieb versucht die Integration es später erneut.
 
 ## 🔍 Weitere Änderungen
 
-- **Discovery:** Boxen ohne Weboberfläche werden zusätzlich über den Status-Endpunkt der Enpal API erkannt. Er wird nur gefragt, wenn weder die Startseite noch `/deviceMessages` antwortet.
+- **Discovery:** Boxen ohne Weboberfläche werden zusätzlich über den Status-Endpunkt der Enpal API erkannt. Er wird nur gefragt, wenn weder die Startseite noch `/deviceMessages` antwortet. Die Firmware-Version liest die Integration in diesem Fall ebenfalls dort aus.
 - **Diagnose:** Neue Diagnosedaten für den Integrations-Eintrag (Verbindungsstatus, Fehlerart, Übersicht der Messwerte). Schlüssel, InfluxDB-Token und Messwert-Inhalte (z. B. Seriennummern) werden nicht ausgegeben.
 - **DC-Energiezähler:** Fehlt die DC-Leistung kurzzeitig, zählt der berechnete Zähler für die Lücke nichts hinzu, statt die ganze Lücke mit dem nächsten Wert hochzurechnen.
 - **Test-Werkzeug:** `scripts/enpal_api_cli.py` liest Status, Schlüssel, Messwerte und den Datenstrom einer echten Box aus und vergleicht die Entity-IDs mit dem HTML-Modus.
@@ -51,8 +53,6 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 
 - Getestet gegen einen nachgebauten Server; Rückmeldungen von echten Boxen sind sehr willkommen.
 - Firmware mit dem Kartenlayout vor 8.51 zeigt einige Werte (z. B. Phasenleistungen) in zwei Karten; die Schnittstelle liefert jeden Wert nur einmal. Betroffen sind nur ältere Layouts.
-- Werte, die die Box als intern einstuft, liefert die Schnittstelle nicht. Entitäten, die nur über "Show unsupported/internal values" sichtbar waren, können deshalb stehen bleiben.
-- Die Integration erkennt das Ende der ersten Datenübertragung nach dem Verbinden an einer kurzen Pause im Datenstrom. Der Start dauert dadurch etwa eine Sekunde länger.
 
 ## 🔄 Kompatibilität
 

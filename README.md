@@ -213,8 +213,12 @@ Enpal stellt eine offizielle lokale Schnittstelle bereit. Sie ist verschlüsselt
 2. **Vorhandenen Schlüssel eingeben:** Wenn ein anderes Programm (z. B. evcc oder ioBroker) die Schnittstelle schon nutzt, kannst du dessen Schlüssel (64 Hex-Zeichen) übernehmen.
 
 > ⚠️ Es gibt nur **einen** Schlüssel für alle Programme. Jeder neu angeforderte oder erneuerte Schlüssel macht den bisherigen ungültig. Andere Programme brauchen dann den neuen Schlüssel. Die Integration zeigt einen neuen Schlüssel deshalb einmal an. Danach steht er nirgends mehr im Klartext, auch nicht im Log oder in der Diagnose.
+>
+> Beim Erneuern bleibt der bisherige Schlüssel gültig, bis sich ein Programm mit dem neuen verbunden hat (höchstens 24 Stunden). Geht die Antwort der Box unterwegs verloren, ist die Integration also nicht ausgesperrt. Da sie sich sofort mit dem neuen Schlüssel verbindet, gilt der alte in der Praxis direkt danach nicht mehr.
 
-Lehnt die Box den Schlüssel später ab (z. B. weil ein anderes Programm ihn erneuert hat), meldet Home Assistant "Neu-Authentifizierung erforderlich" und führt durch die Einrichtung. In den Optionen kann der Schlüssel neu eingerichtet oder erneuert werden.
+Lehnt die Box den Schlüssel später ab (z. B. weil ein anderes Programm ihn erneuert hat), meldet Home Assistant "Neu-Authentifizierung erforderlich" und führt durch die Einrichtung. Die Box meldet einen abgelehnten Schlüssel ausdrücklich. Netzwerkprobleme oder ein Neustart der Box lösen deshalb keine Neu-Authentifizierung aus, die Integration verbindet sich dann einfach neu.
+
+Die Box erlaubt höchstens 8 gleichzeitige Verbindungen, auch kurze Abfragen von Skripten zählen mit. Ist das Limit erreicht, steht das im Log, und die Integration versucht es später erneut. In den Optionen kann der Schlüssel neu eingerichtet oder erneuert werden.
 
 ### Auswahl der Datenquelle
 - **Auto-detect (empfohlen):** Prüft, ob WebSocket verfügbar ist, und fällt im Zweifel auf HTML-Polling zurück. InfluxDB und die Enpal API werden nie automatisch gewählt.
