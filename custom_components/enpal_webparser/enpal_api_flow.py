@@ -34,6 +34,7 @@ from .api.enpal_api_client import (
     EnrolmentClosed,
     PskAuthFailed,
     PskNotConfigured,
+    SessionLimitReached,
     enrol,
     open_session,
     parse_psk,
@@ -61,6 +62,8 @@ def error_key(err: Exception) -> str:
         return "psk_auth_failed"
     if isinstance(err, EnrolmentClosed):
         return "enrol_window_closed"
+    if isinstance(err, SessionLimitReached):
+        return "session_limit"
     if isinstance(err, CannotConnect):
         return "cannot_connect"
     return "api_protocol_error"
@@ -99,8 +102,9 @@ class EnpalApiPskFlowMixin:
         errors: Dict[str, str] = {}
         if user_input is not None:
             try:
-                self._api_window = await psk_status(async_get_clientsession(self.hass),
-                                                    self._api_host)
+                status = await psk_status(async_get_clientsession(self.hass),
+                                          self._api_host)
+                self._api_window = status.enrolment_for
             except EnpalApiError as err:
                 _LOGGER.info("[Enpal API] PSK status check failed: %s", err)
                 errors["base"] = error_key(err)
@@ -135,7 +139,7 @@ class EnpalApiPskFlowMixin:
                 return await self._async_api_psk_done(psk.hex(), new_key=True)
             # Refresh the remaining time for the form.
             try:
-                self._api_window = await psk_status(session, self._api_host)
+                self._api_window = (await psk_status(session, self._api_host)).enrolment_for
             except EnpalApiError:
                 self._api_window = 0
         return self.async_show_form(
