@@ -51,6 +51,12 @@ PSK_LENGTH = 32
 MAX_PLAINTEXT = 65519
 # Upper bound of the enrolment window in seconds.
 MAX_ENROL_WINDOW = 600
+# WebSocket close code of the box for a handshake with a wrong PSK.
+CLOSE_CODE_PSK_REJECTED = 4001
+# Interval of the client's WebSocket ping in seconds.
+DEFAULT_HEARTBEAT = 30
+# Retries of a request the box turned away for exceeding the rate limit.
+RATE_LIMIT_RETRIES = 2
 
 CHARGE_MODES = ("eco", "fast", "solar", "smart")
 
@@ -78,11 +84,18 @@ class PskNotConfigured(EnpalApiError):
 
 
 class PskAuthFailed(EnpalApiError):
-    """The box dropped the connection during the handshake.
+    """The box rejected the PSK during the handshake (close code 4001)."""
 
-    The box gives no explicit answer for a wrong PSK; it only closes the
-    WebSocket. Since the HTTP upgrade succeeded before, a wrong PSK is the
-    most likely cause.
+
+class SessionLimitReached(CannotConnect):
+    """The box serves the maximum number of sessions (HTTP 503)."""
+
+
+class HandshakeDropped(CannotConnect):
+    """The connection ended during the handshake without a reason.
+
+    A rejected PSK is reported with its own close code, so this is a network
+    problem or a restart of the box.
     """
 
 
@@ -149,8 +162,51 @@ def parse_psk(text: str) -> bytes:
 _NETWORK_ERRORS = (aiohttp.ClientError, asyncio.TimeoutError, TimeoutError, OSError)
 
 
-async def psk_status(session: aiohttp.ClientSession, host: str, timeout: float = 10) -> int:
-    """Seconds the PSK setup window is still open (0 = closed)."""
+@dataclass(frozen=True)
+class PskStatus:
+    """Answer of the PSK status endpoint.
+
+    ``enrolment_for`` is the number of seconds the setup window is still
+    open (0 = closed). The other fields are only known from boxes that
+    answer with a JSON object; early drafts answered with the bare number.
+    """
+
+    enrolment_for: int
+    psk_configured: Optional[bool] = None
+    box_version: Optional[str] = None
+    api_version: Optional[str] = None
+
+
+def _seconds(value: Any) -> int:
+    if isinstance(value, bool):
+        raise ValueError("not a number of seconds")
+    seconds = int(float(value))
+    if seconds < 0 or seconds > MAX_ENROL_WINDOW:
+        raise ValueError("number of seconds out of range")
+    return seconds
+
+
+def parse_psk_status(text: str) -> PskStatus:
+    """Parse the body of the PSK status endpoint (raises ValueError)."""
+    stripped = (text or "").strip()
+    if stripped.startswith("{"):
+        data = json.loads(stripped)
+        if not isinstance(data, dict) or "enrolmentFor" not in data:
+            raise ValueError("status object without enrolment time")
+        configured = data.get("pskConfigured")
+        box_version = data.get("smartEnergyManagerVersion")
+        api_version = data.get("customIntegrationInterfaceVersion")
+        return PskStatus(
+            enrolment_for=_seconds(data["enrolmentFor"]),
+            psk_configured=configured if isinstance(configured, bool) else None,
+            box_version=str(box_version) if box_version not in (None, "") else None,
+            api_version=str(api_version) if api_version not in (None, "") else None,
+        )
+    return PskStatus(enrolment_for=_seconds(stripped))
+
+
+async def psk_status(session: aiohttp.ClientSession, host: str, timeout: float = 10) -> PskStatus:
+    """Read the PSK status endpoint (setup window, PSK state, versions)."""
     url = f"http://{host}{STATUS_PATH}"
     try:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
@@ -158,21 +214,24 @@ async def psk_status(session: aiohttp.ClientSession, host: str, timeout: float =
                 raise ApiNotSupported("PSK status endpoint not found")
             if resp.status != 200:
                 raise ProtocolError(f"PSK status: HTTP {resp.status}")
-            text = (await resp.text()).strip()
+            text = await resp.text()
     except EnpalApiError:
         raise
     except _NETWORK_ERRORS as err:
         raise CannotConnect(f"PSK status not reachable: {type(err).__name__}") from err
     try:
-        return max(0, int(float(text)))
+        return parse_psk_status(text)
     except ValueError:
-        raise ProtocolError("PSK status: answer is not a number") from None
+        raise ProtocolError("PSK status: answer not understood") from None
 
 
 def is_psk_status_answer(text: str) -> bool:
     """Whether a body looks like an answer of the PSK status endpoint."""
-    stripped = (text or "").strip()
-    return stripped.isdigit() and int(stripped) <= MAX_ENROL_WINDOW
+    try:
+        parse_psk_status(text)
+    except ValueError:
+        return False
+    return True
 
 
 async def enrol(session: aiohttp.ClientSession, host: str, timeout: float = 15) -> bytes:
@@ -301,7 +360,7 @@ async def open_session(
     host: str,
     psk: bytes,
     timeout: float = 10,
-    heartbeat: Optional[float] = 120,
+    heartbeat: Optional[float] = DEFAULT_HEARTBEAT,
 ) -> NoiseChannel:
     """Open the session endpoint and run the NNpsk0 handshake."""
     url = f"ws://{host}{SESSION_PATH}"
@@ -310,7 +369,11 @@ async def open_session(
             ws = await session.ws_connect(url, heartbeat=heartbeat, autoping=True)
     except aiohttp.WSServerHandshakeError as err:
         if err.status == 404:
-            raise PskNotConfigured("session endpoint answered 404") from err
+            raise await _session_not_found(session, host, timeout) from err
+        if err.status == 503:
+            raise SessionLimitReached(
+                "the box serves the maximum number of sessions"
+            ) from err
         raise ProtocolError(f"session endpoint answered HTTP {err.status}") from err
     except _NETWORK_ERRORS as err:
         raise CannotConnect(f"box not reachable: {type(err).__name__}") from err
@@ -327,10 +390,15 @@ async def open_session(
         except (asyncio.TimeoutError, TimeoutError) as err:
             raise ProtocolError("no handshake answer") from err
         except _NETWORK_ERRORS as err:
-            raise PskAuthFailed("connection dropped during the handshake") from err
+            raise HandshakeDropped("connection dropped during the handshake") from err
         if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING,
                         aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
-            raise PskAuthFailed("connection closed during the handshake")
+            code = msg.data if msg.type == aiohttp.WSMsgType.CLOSE else ws.close_code
+            if code == CLOSE_CODE_PSK_REJECTED:
+                raise PskAuthFailed("the box rejected the PSK")
+            raise HandshakeDropped(
+                f"connection closed during the handshake (code {code})"
+            )
         if msg.type != aiohttp.WSMsgType.BINARY:
             raise ProtocolError("unexpected handshake answer")
         try:
@@ -344,6 +412,24 @@ async def open_session(
             await ws.close()
         raise
     return NoiseChannel(ws, noise)
+
+
+async def _session_not_found(session: aiohttp.ClientSession, host: str,
+                             timeout: float) -> EnpalApiError:
+    """Explain a 404 of the session endpoint.
+
+    The box answers 404 while no PSK is set up, but so does firmware without
+    the Enpal API. The status endpoint tells the two apart.
+    """
+    try:
+        status = await psk_status(session, host, timeout=timeout)
+    except ApiNotSupported:
+        return ApiNotSupported("the box does not serve the Enpal API")
+    except EnpalApiError:
+        return PskNotConfigured("session endpoint answered 404")
+    if status.psk_configured is True:
+        return ProtocolError("session endpoint answered 404 although a PSK is set up")
+    return PskNotConfigured("no PSK is set up on the box")
 
 
 @dataclass
@@ -382,8 +468,9 @@ class EnpalLocalApiClient(EnpalApiClient):
         snapshot_timeout: float = 10.0,
         connect_wait: float = 25.0,
         backoff: Sequence[float] = (2, 5, 10, 30, 60, 120, 300),
-        heartbeat: Optional[float] = 120,
+        heartbeat: Optional[float] = DEFAULT_HEARTBEAT,
         rate_limiter: Optional[RateLimiter] = None,
+        rate_limit_pause: float = 1.0,
     ):
         if len(psk) != PSK_LENGTH:
             raise ValueError("PSK must be 32 bytes")
@@ -400,6 +487,7 @@ class EnpalLocalApiClient(EnpalApiClient):
         self._backoff = tuple(backoff)
         self._heartbeat = heartbeat
         self._limiter = rate_limiter or RateLimiter()
+        self._rate_limit_pause = rate_limit_pause
 
         self._data_callback: Optional[Callable[[Dict], Awaitable[None]]] = None
         self._channel: Optional[NoiseChannel] = None
@@ -420,6 +508,11 @@ class EnpalLocalApiClient(EnpalApiClient):
         self._sensor_list: Optional[List[Dict[str, Any]]] = None
         self._first_values_at: Optional[float] = None
         self._last_values_at: float = 0.0
+        # Set by the `values` message that completes the initial snapshot.
+        self._snapshot_complete = asyncio.Event()
+        # Whether the box marks the end of a batch; boxes that do not are
+        # handled by waiting for a quiet period instead.
+        self._stream_marks_last = False
         self._known_keys: Optional[List[Dict[str, Any]]] = None
 
         self.auth_failures = 0
@@ -524,8 +617,23 @@ class EnpalLocalApiClient(EnpalApiClient):
         """Send a request and wait for its (assembled) response.
 
         Split responses (key list, values) return the joined items; all
-        other responses return the message itself.
+        other responses return the message itself. A request the box turned
+        away for exceeding the rate limit was not processed and is sent again
+        after a short pause.
         """
+        for attempt in range(RATE_LIMIT_RETRIES + 1):
+            try:
+                return await self._request_once(message_type, payload, timeout)
+            except RequestFailed as err:
+                if err.code != "rateLimited" or attempt == RATE_LIMIT_RETRIES:
+                    raise
+                _LOGGER.debug("[Enpal API] %s hit the rate limit, sending it again",
+                              message_type)
+                await asyncio.sleep(self._rate_limit_pause)
+        raise AssertionError("unreachable")
+
+    async def _request_once(self, message_type: str, payload: Optional[Dict[str, Any]],
+                            timeout: Optional[float]) -> Any:
         if self._channel is None or self._channel.closed:
             raise CannotConnect("not connected")
         corr_id = next(self._corr_ids)
@@ -570,12 +678,16 @@ class EnpalLocalApiClient(EnpalApiClient):
         """Let the box generate a new PSK and return it as hex.
 
         The box persists the new key before answering and then closes every
-        session. The client switches to the new key right away, so the
-        reconnect that follows already uses it.
+        session. Until a session has been established with the new key the
+        former one stays valid as well, so a lost answer does not lock the
+        client out. The client switches to the new key right away; the
+        reconnect that follows already uses it and makes it the only one.
         """
         self._renewing = True
         try:
             response = await self.request("renewPskRequest")
+            if response.get("error"):
+                raise RequestFailed("renewalFailed", str(response["error"]))
             psk_hex = response.get("psk")
             try:
                 new_psk = parse_psk(psk_hex)
@@ -646,6 +758,8 @@ class EnpalLocalApiClient(EnpalApiClient):
         self.auth_failures = 0
         self.last_error = None
         self._first_values_at = None
+        self._snapshot_complete.clear()
+        self._stream_marks_last = False
         _LOGGER.info("[Enpal API] Session to %s established", self._host)
 
         opened = time.monotonic()
@@ -684,14 +798,19 @@ class EnpalLocalApiClient(EnpalApiClient):
         """Mark the session ready once the initial snapshot has arrived.
 
         The stream starts with all known values, possibly split over several
-        messages, but nothing marks its end. Wait until the first values came
-        in and the stream has been quiet for ``settle_time`` (or give up
-        waiting after ``snapshot_timeout``).
+        messages; the last one is marked with ``last``. A box that does not
+        mark it is assumed to be done once the stream has been quiet for
+        ``settle_time``. Waiting ends after ``snapshot_timeout`` in any case.
         """
         while True:
-            await asyncio.sleep(min(0.1, self._settle_time / 2))
+            try:
+                async with asyncio.timeout(min(0.1, self._settle_time / 2)):
+                    await self._snapshot_complete.wait()
+                break
+            except (asyncio.TimeoutError, TimeoutError):
+                pass
             now = time.monotonic()
-            if (self._first_values_at is not None
+            if (self._first_values_at is not None and not self._stream_marks_last
                     and now - self._last_values_at >= self._settle_time):
                 break
             if now - opened >= self._snapshot_timeout:
@@ -735,6 +854,10 @@ class EnpalLocalApiClient(EnpalApiClient):
         message_type = message.get("type")
         if message_type == "values":
             self._on_values(message.get("values"))
+            if "last" in message:
+                self._stream_marks_last = True
+                if message["last"] is True:
+                    self._snapshot_complete.set()
         elif message_type == "error":
             self._on_error(message)
         elif isinstance(message_type, str) and message_type.endswith("Response"):

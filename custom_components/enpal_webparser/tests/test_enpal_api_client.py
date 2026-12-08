@@ -3,8 +3,9 @@
 #
 # Runs the client against the in-process mock box (enpal_api_mock.py):
 # PSK status and enrolment, encrypted session, snapshot and stream, split
-# responses, request timeouts, reconnect, wallbox errors, PSK renewal and
-# the rate limit.
+# responses, request timeouts, reconnect, wallbox errors, PSK renewal with
+# a pending key, session limit and rate limit. Tests marked "first draft"
+# run the mock in its legacy mode to cover the client's fallbacks.
 #
 # To run: pytest custom_components/enpal_webparser/tests/test_enpal_api_client.py
 #
@@ -22,17 +23,21 @@ from custom_components.enpal_webparser.api.enpal_api_client import (
     CannotConnect,
     EnpalLocalApiClient,
     EnrolmentClosed,
+    HandshakeDropped,
     PskAuthFailed,
     PskNotConfigured,
+    PskStatus,
     RateLimiter,
     RequestFailed,
     RequestTimeout,
+    SessionLimitReached,
     WallboxError,
     enrol,
     host_from_url,
     is_psk_status_answer,
     open_session,
     parse_psk,
+    parse_psk_status,
     psk_status,
 )
 from custom_components.enpal_webparser.utils import make_id
@@ -55,12 +60,14 @@ BASE_VALUES = [
 async def _box_and_client(values=None, psk=PSK, client_psk=None, **client_kwargs):
     box = MockEnpalBox(values=list(values if values is not None else BASE_VALUES),
                        psk=psk, chunk_size=client_kwargs.pop("chunk_size", 2),
-                       rate_limit=client_kwargs.pop("box_rate_limit", 100))
+                       rate_limit=client_kwargs.pop("box_rate_limit", 100),
+                       legacy=client_kwargs.pop("legacy", False))
     await box.start()
     session = aiohttp.ClientSession()
     options = dict(settle_time=0.05, snapshot_timeout=2, connect_wait=5,
                    backoff=(0.05,), handshake_timeout=2, request_timeout=1,
-                   rate_limiter=RateLimiter(100, 1.0), heartbeat=None)
+                   rate_limiter=RateLimiter(100, 1.0), heartbeat=None,
+                   rate_limit_pause=0.3)
     options.update(client_kwargs)
     client = EnpalLocalApiClient(session, box.url, client_psk or PSK, **options)
     try:
@@ -102,12 +109,36 @@ def test_parse_psk():
             parse_psk(bad)
 
 
+def test_parse_psk_status_object():
+    status = parse_psk_status(
+        '{"smartEnergyManagerVersion": "9.1.0", "customIntegrationInterfaceVersion": "0.2.0",'
+        ' "enrolmentFor": 312, "pskConfigured": false, "futureField": 1}'
+    )
+    assert status == PskStatus(enrolment_for=312, psk_configured=False,
+                               box_version="9.1.0", api_version="0.2.0")
+
+
+def test_parse_psk_status_bare_number_of_first_draft():
+    assert parse_psk_status(" 540\n") == PskStatus(enrolment_for=540)
+
+
+@pytest.mark.parametrize("body", [
+    "<html>", "-1", "99999", "{}", "[]", '{"enrolmentFor": true}',
+    '{"enrolmentFor": -5, "pskConfigured": true}', "{broken",
+])
+def test_parse_psk_status_rejects(body):
+    with pytest.raises(ValueError):
+        parse_psk_status(body)
+
+
 def test_is_psk_status_answer():
     assert is_psk_status_answer("0")
     assert is_psk_status_answer(" 540\n")
+    assert is_psk_status_answer('{"enrolmentFor": 0, "pskConfigured": true}')
     assert not is_psk_status_answer("<html>")
     assert not is_psk_status_answer("-1")
     assert not is_psk_status_answer("99999")
+    assert not is_psk_status_answer('{"status": "ok"}')
 
 
 @pytest.mark.asyncio
@@ -127,12 +158,16 @@ async def test_rate_limiter_spreads_calls():
 @pytest.mark.asyncio
 async def test_psk_status_and_enrolment():
     async with MockEnpalBox(psk=None, enrol_window=540) as box, aiohttp.ClientSession() as session:
-        assert await psk_status(session, box.host) == 540
+        status = await psk_status(session, box.host)
+        assert status == PskStatus(enrolment_for=540, psk_configured=False,
+                                   box_version="9.1.0", api_version="0.2.0")
         psk = await enrol(session, box.host)
         assert len(psk) == 32
         assert psk == box.psk
         # The window closes after one enrolment.
-        assert await psk_status(session, box.host) == 0
+        status = await psk_status(session, box.host)
+        assert status.enrolment_for == 0
+        assert status.psk_configured is True
         with pytest.raises(EnrolmentClosed):
             await enrol(session, box.host)
 
@@ -146,6 +181,13 @@ async def test_each_enrolment_creates_a_new_psk():
             await open_session(session, box.host, PSK, timeout=2)
         channel = await open_session(session, box.host, new_psk, timeout=2)
         await channel.close()
+
+
+@pytest.mark.asyncio
+async def test_psk_status_of_first_draft():
+    box = MockEnpalBox(psk=None, enrol_window=120, legacy=True)
+    async with box, aiohttp.ClientSession() as session:
+        assert await psk_status(session, box.host) == PskStatus(enrolment_for=120)
 
 
 @pytest.mark.asyncio
@@ -181,10 +223,55 @@ async def test_no_psk_configured_is_404():
 
 
 @pytest.mark.asyncio
+async def test_no_psk_configured_on_first_draft():
+    async with MockEnpalBox(psk=None, legacy=True) as box, aiohttp.ClientSession() as session:
+        with pytest.raises(PskNotConfigured):
+            await open_session(session, box.host, PSK, timeout=2)
+
+
+@pytest.mark.asyncio
+async def test_session_404_without_the_api_is_not_supported():
+    """Firmware without the interface answers 404 on every path."""
+    app = aiohttp.web.Application()
+    server = aiohttp.test_utils.TestServer(app)
+    await server.start_server()
+    try:
+        async with aiohttp.ClientSession() as session:
+            with pytest.raises(ApiNotSupported):
+                await open_session(session, f"{server.host}:{server.port}", PSK, timeout=2)
+    finally:
+        await server.close()
+
+
+@pytest.mark.asyncio
 async def test_wrong_psk_is_auth_failure():
     async with MockEnpalBox(psk=PSK) as box, aiohttp.ClientSession() as session:
         with pytest.raises(PskAuthFailed):
             await open_session(session, box.host, os.urandom(32), timeout=2)
+        assert box.rejected_handshakes == 1
+
+
+@pytest.mark.asyncio
+async def test_handshake_closed_without_code_is_no_auth_failure():
+    """First draft: the box closed without a reason, which proves nothing."""
+    async with MockEnpalBox(psk=PSK, legacy=True) as box, aiohttp.ClientSession() as session:
+        with pytest.raises(HandshakeDropped) as err:
+            await open_session(session, box.host, os.urandom(32), timeout=2)
+        assert isinstance(err.value, CannotConnect)
+        assert not isinstance(err.value, PskAuthFailed)
+
+
+@pytest.mark.asyncio
+async def test_session_limit_is_reported():
+    box = MockEnpalBox(psk=PSK, max_sessions=1)
+    async with box, aiohttp.ClientSession() as session:
+        channel = await open_session(session, box.host, PSK, timeout=2)
+        try:
+            with pytest.raises(SessionLimitReached) as err:
+                await open_session(session, box.host, PSK, timeout=2)
+            assert isinstance(err.value, CannotConnect)
+        finally:
+            await channel.close()
 
 
 @pytest.mark.asyncio
@@ -228,6 +315,28 @@ async def test_snapshot_split_over_messages_is_complete():
         # A value that has never been available creates no entity.
         assert "inverter_power_grid_export" not in ids
         assert box.received[0] == {"type": "startValueStream"}
+
+
+@pytest.mark.asyncio
+async def test_snapshot_end_is_taken_from_last_flag():
+    """With `last` the client does not wait for a quiet period."""
+    async with _box_and_client(settle_time=5, snapshot_timeout=8) as (box, client):
+        start = time.monotonic()
+        assert await client.connect() is True
+        assert time.monotonic() - start < 2
+        ids = {make_id(s["name"]) for s in (await client.fetch_data())["sensors"]}
+        assert "status_wallbox_connector_1" in ids
+
+
+@pytest.mark.asyncio
+async def test_snapshot_without_last_flag_waits_for_quiet_period():
+    """First draft: no `last` in the stream."""
+    async with _box_and_client(legacy=True, settle_time=0.3) as (box, client):
+        start = time.monotonic()
+        assert await client.connect() is True
+        assert time.monotonic() - start >= 0.3
+        ids = {make_id(s["name"]) for s in (await client.fetch_data())["sensors"]}
+        assert "status_wallbox_connector_1" in ids
 
 
 @pytest.mark.asyncio
@@ -310,12 +419,12 @@ async def test_values_request_split_and_unknown_key():
 
 
 @pytest.mark.asyncio
-async def test_values_request_with_dash_key_is_rejected():
+async def test_values_request_reports_unknown_keys_one_by_one():
     async with _box_and_client() as (box, client):
         await client.connect()
-        with pytest.raises(RequestFailed) as err:
-            await client.get_values(["Power.DC.Total", "LTE.Fail-over.Message.0"])
-        assert err.value.code == "invalidMessage"
+        results = await client.get_values(["Power.DC.Total", "LTE.Fail-over.Message.0"])
+        assert [r["status"] for r in results] == ["available", "unknown"]
+        assert results[1]["key"] == "LTE.Fail-over.Message.0"
 
 
 @pytest.mark.asyncio
@@ -411,10 +520,25 @@ async def test_renew_psk_reconnects_with_new_key():
     async with _box_and_client() as (box, client):
         await client.connect()
         new_psk = await client.renew_psk()
-        assert new_psk == box.psk.hex()
-        assert box.psk != PSK
         assert await _wait_for(lambda: client.is_connected() and client.connections == 2)
+        # The reconnect with the new key made it the only valid one.
+        assert box.psk.hex() == new_psk
+        assert box.pending_psk is None
         assert client.auth_failures == 0
+        async with aiohttp.ClientSession() as session:
+            with pytest.raises(PskAuthFailed):
+                await open_session(session, box.host, PSK, timeout=2)
+
+
+@pytest.mark.asyncio
+async def test_former_psk_works_while_renewed_one_is_pending():
+    """A client that missed the renewal answer is not locked out."""
+    async with MockEnpalBox(psk=PSK) as box, aiohttp.ClientSession() as session:
+        box.pending_psk = os.urandom(32)
+        channel = await open_session(session, box.host, PSK, timeout=2)
+        await channel.close()
+        assert box.psk == PSK
+        assert box.pending_psk is not None
 
 
 @pytest.mark.asyncio
@@ -424,8 +548,10 @@ async def test_renew_psk_failure_keeps_old_key():
         box.renew_fails = True
         with pytest.raises(RequestFailed) as err:
             await client.renew_psk()
-        assert err.value.code == "internalError"
+        assert err.value.code == "renewalFailed"
+        assert err.value.message == "Mock: key not stored."
         assert box.psk == PSK
+        assert box.pending_psk is None
         assert client.is_connected()
 
 
@@ -434,14 +560,27 @@ async def test_renew_psk_failure_keeps_old_key():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_mock_enforces_rate_limit():
-    """Sanity check of the mock: a burst without limiter gets the session closed."""
-    async with _box_and_client(request_timeout=0.5, box_rate_limit=4) as (box, client):
+async def test_rate_limited_requests_are_sent_again():
+    """A burst without limiter is turned away in part; the client repeats it."""
+    async with _box_and_client(box_rate_limit=4, rate_limit_pause=1.0) as (box, client):
         await client.connect()
-        results = await asyncio.gather(*(client.get_charge_mode() for _ in range(8)),
-                                       return_exceptions=True)
-        assert box.rate_limit_closes == 1
-        assert any(isinstance(r, Exception) for r in results)
+        await asyncio.sleep(1.1)  # start-up messages out of the window
+        results = await asyncio.gather(*(client.get_charge_mode() for _ in range(6)))
+        assert results == ["solar"] * 6
+        assert box.rate_limited >= 1
+        assert client.is_connected()
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_error_after_retries():
+    async with _box_and_client(box_rate_limit=4) as (box, client):
+        await client.connect()
+        box.rate_limit = 0  # turn every message away
+        with pytest.raises(RequestFailed) as err:
+            await client.get_charge_mode()
+        assert err.value.code == "rateLimited"
+        assert box.rate_limited == 3
+        assert client.is_connected()
 
 
 @pytest.mark.asyncio
@@ -450,4 +589,4 @@ async def test_client_limiter_keeps_within_rate_limit():
         await client.connect()
         results = await asyncio.gather(*(client.get_charge_mode() for _ in range(6)))
         assert results == ["solar"] * 6
-        assert box.rate_limit_closes == 0
+        assert box.rate_limited == 0
