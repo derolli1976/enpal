@@ -168,29 +168,39 @@ class PskStatus:
 
     ``enrolment_for`` is the number of seconds the setup window is still
     open (0 = closed). The other fields are only known from boxes that
-    answer with a JSON object; early drafts answered with the bare number.
+    answer with a JSON object. Boxes on the first draft of the interface
+    answer with the bare number (``first_draft``); they also close a
+    handshake with a wrong PSK without a close code.
     """
 
     enrolment_for: int
     psk_configured: Optional[bool] = None
     box_version: Optional[str] = None
     api_version: Optional[str] = None
+    first_draft: bool = False
 
 
-def _seconds(value: Any) -> int:
+def _seconds(value: Any, limit: Optional[int] = None) -> int:
+    """Non-negative number of seconds (raises ValueError only)."""
     if isinstance(value, bool):
         raise ValueError("not a number of seconds")
-    seconds = int(float(value))
-    if seconds < 0 or seconds > MAX_ENROL_WINDOW:
+    try:
+        seconds = int(float(value))
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("not a number of seconds") from None
+    if seconds < 0 or (limit is not None and seconds > limit):
         raise ValueError("number of seconds out of range")
     return seconds
 
 
 def parse_psk_status(text: str) -> PskStatus:
-    """Parse the body of the PSK status endpoint (raises ValueError)."""
+    """Parse the body of the PSK status endpoint (raises ValueError only)."""
     stripped = (text or "").strip()
     if stripped.startswith("{"):
-        data = json.loads(stripped)
+        try:
+            data = json.loads(stripped)
+        except (ValueError, RecursionError):
+            raise ValueError("status object is not valid JSON") from None
         if not isinstance(data, dict) or "enrolmentFor" not in data:
             raise ValueError("status object without enrolment time")
         configured = data.get("pskConfigured")
@@ -202,7 +212,8 @@ def parse_psk_status(text: str) -> PskStatus:
             box_version=str(box_version) if box_version not in (None, "") else None,
             api_version=str(api_version) if api_version not in (None, "") else None,
         )
-    return PskStatus(enrolment_for=_seconds(stripped))
+    # A bare number is a weak marker; only plausible window lengths count.
+    return PskStatus(enrolment_for=_seconds(stripped, MAX_ENROL_WINDOW), first_draft=True)
 
 
 async def psk_status(session: aiohttp.ClientSession, host: str, timeout: float = 10) -> PskStatus:
@@ -390,14 +401,17 @@ async def open_session(
         except (asyncio.TimeoutError, TimeoutError) as err:
             raise ProtocolError("no handshake answer") from err
         except _NETWORK_ERRORS as err:
-            raise HandshakeDropped("connection dropped during the handshake") from err
+            raise await _handshake_dropped(
+                session, host, timeout, "connection dropped during the handshake"
+            ) from err
         if msg.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING,
                         aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR):
             code = msg.data if msg.type == aiohttp.WSMsgType.CLOSE else ws.close_code
             if code == CLOSE_CODE_PSK_REJECTED:
                 raise PskAuthFailed("the box rejected the PSK")
-            raise HandshakeDropped(
-                f"connection closed during the handshake (code {code})"
+            raise await _handshake_dropped(
+                session, host, timeout,
+                f"connection closed during the handshake (code {code})",
             )
         if msg.type != aiohttp.WSMsgType.BINARY:
             raise ProtocolError("unexpected handshake answer")
@@ -412,6 +426,23 @@ async def open_session(
             await ws.close()
         raise
     return NoiseChannel(ws, noise)
+
+
+async def _handshake_dropped(session: aiohttp.ClientSession, host: str,
+                             timeout: float, detail: str) -> EnpalApiError:
+    """Explain a handshake that ended without the close code for a wrong PSK.
+
+    Current boxes report a wrong PSK with its own close code, so such a drop
+    is a connection problem. Boxes on the first draft of the interface just
+    close the connection for a wrong PSK; there it stays an auth failure.
+    """
+    try:
+        status = await psk_status(session, host, timeout=timeout)
+    except EnpalApiError:
+        return HandshakeDropped(detail)
+    if status.first_draft:
+        return PskAuthFailed(f"{detail}; the box probably rejected the PSK")
+    return HandshakeDropped(detail)
 
 
 async def _session_not_found(session: aiohttp.ClientSession, host: str,

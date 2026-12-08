@@ -119,12 +119,19 @@ def test_parse_psk_status_object():
 
 
 def test_parse_psk_status_bare_number_of_first_draft():
-    assert parse_psk_status(" 540\n") == PskStatus(enrolment_for=540)
+    assert parse_psk_status(" 540\n") == PskStatus(enrolment_for=540, first_draft=True)
+
+
+def test_parse_psk_status_object_has_no_window_cap():
+    assert parse_psk_status('{"enrolmentFor": 900}').enrolment_for == 900
 
 
 @pytest.mark.parametrize("body", [
     "<html>", "-1", "99999", "{}", "[]", '{"enrolmentFor": true}',
     '{"enrolmentFor": -5, "pskConfigured": true}', "{broken",
+    '{"enrolmentFor": null}', '{"enrolmentFor": []}', '{"enrolmentFor": {}}',
+    '{"enrolmentFor": "soon"}', '{"enrolmentFor": 1e400}', "1e400", "nan",
+    "{" * 5000 + "}" * 5000,
 ])
 def test_parse_psk_status_rejects(body):
     with pytest.raises(ValueError):
@@ -187,7 +194,8 @@ async def test_each_enrolment_creates_a_new_psk():
 async def test_psk_status_of_first_draft():
     box = MockEnpalBox(psk=None, enrol_window=120, legacy=True)
     async with box, aiohttp.ClientSession() as session:
-        assert await psk_status(session, box.host) == PskStatus(enrolment_for=120)
+        assert await psk_status(session, box.host) == PskStatus(enrolment_for=120,
+                                                                first_draft=True)
 
 
 @pytest.mark.asyncio
@@ -253,12 +261,31 @@ async def test_wrong_psk_is_auth_failure():
 
 @pytest.mark.asyncio
 async def test_handshake_closed_without_code_is_no_auth_failure():
-    """First draft: the box closed without a reason, which proves nothing."""
-    async with MockEnpalBox(psk=PSK, legacy=True) as box, aiohttp.ClientSession() as session:
+    """A box on the revised draft reports a wrong PSK with 4001; a plain close
+    is a connection problem."""
+    async with MockEnpalBox(psk=PSK) as box, aiohttp.ClientSession() as session:
+        box.close_code_for_wrong_psk = None
         with pytest.raises(HandshakeDropped) as err:
             await open_session(session, box.host, os.urandom(32), timeout=2)
         assert isinstance(err.value, CannotConnect)
         assert not isinstance(err.value, PskAuthFailed)
+
+
+@pytest.mark.asyncio
+async def test_wrong_psk_on_first_draft_is_auth_failure():
+    """First draft: no close code, the bare-number status identifies the box."""
+    async with MockEnpalBox(psk=PSK, legacy=True) as box, aiohttp.ClientSession() as session:
+        with pytest.raises(PskAuthFailed):
+            await open_session(session, box.host, os.urandom(32), timeout=2)
+
+
+@pytest.mark.asyncio
+async def test_client_counts_auth_failures_on_first_draft():
+    async with _box_and_client(client_psk=os.urandom(32), connect_wait=1,
+                               legacy=True) as (box, client):
+        assert await client.connect() is False
+        assert isinstance(client.last_error, PskAuthFailed)
+        assert await _wait_for(lambda: client.auth_failures >= 2)
 
 
 @pytest.mark.asyncio

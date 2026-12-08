@@ -216,7 +216,7 @@ Enpal stellt eine offizielle lokale Schnittstelle bereit. Sie ist verschlüsselt
 >
 > Beim Erneuern bleibt der bisherige Schlüssel gültig, bis sich ein Programm mit dem neuen verbunden hat (höchstens 24 Stunden). Geht die Antwort der Box unterwegs verloren, ist die Integration also nicht ausgesperrt. Da sie sich sofort mit dem neuen Schlüssel verbindet, gilt der alte in der Praxis direkt danach nicht mehr.
 
-Lehnt die Box den Schlüssel später ab (z. B. weil ein anderes Programm ihn erneuert hat), meldet Home Assistant "Neu-Authentifizierung erforderlich" und führt durch die Einrichtung. Die Box meldet einen abgelehnten Schlüssel ausdrücklich. Netzwerkprobleme oder ein Neustart der Box lösen deshalb keine Neu-Authentifizierung aus, die Integration verbindet sich dann einfach neu.
+Lehnt die Box den Schlüssel später ab (z. B. weil ein anderes Programm ihn erneuert hat), meldet Home Assistant "Neu-Authentifizierung erforderlich" und führt durch die Einrichtung. Die Box meldet einen abgelehnten Schlüssel ausdrücklich (bei Firmware mit der ersten Fassung der Schnittstelle schließt die Integration darauf aus dem Verbindungsabbruch). Netzwerkprobleme oder ein Neustart der Box lösen deshalb keine Neu-Authentifizierung aus, die Integration verbindet sich dann einfach neu.
 
 Die Box erlaubt höchstens 8 gleichzeitige Verbindungen, auch kurze Abfragen von Skripten zählen mit. Ist das Limit erreicht, steht das im Log, und die Integration versucht es später erneut. In den Optionen kann der Schlüssel neu eingerichtet oder erneuert werden.
 

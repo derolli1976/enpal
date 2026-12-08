@@ -77,6 +77,9 @@ class MockEnpalBox:
         self.api_version = "0.2.0"
         # Renewed key that becomes the only one once a session used it.
         self.pending_psk: Optional[bytes] = None
+        self.close_code_for_wrong_psk: Optional[int] = (
+            None if legacy else PSK_REJECTED_CLOSE_CODE
+        )
         self.charge_mode = "solar"
         self.wallbox_error: Optional[Dict[str, Any]] = None
         self.reflect_wallbox_changes = True
@@ -190,10 +193,10 @@ class MockEnpalBox:
         noise = self._accept_handshake(bytes(msg.data))
         if noise is None:
             self.rejected_handshakes += 1
-            if self.legacy:
+            if self.close_code_for_wrong_psk is None:
                 await ws.close()
             else:
-                await ws.close(code=PSK_REJECTED_CLOSE_CODE)
+                await ws.close(code=self.close_code_for_wrong_psk)
             return ws
         await ws.send_bytes(bytes(noise.write_message()))
 
