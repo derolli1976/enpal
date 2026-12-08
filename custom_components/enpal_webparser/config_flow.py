@@ -18,6 +18,7 @@
 #
 
 import logging
+import re
 from typing import Any, cast
 from urllib.parse import urlparse
 
@@ -306,9 +307,10 @@ def get_default_config(options: dict[str, Any] | None = None) -> dict[str, Any]:
 async def get_firmware_version(hass, url: str) -> str | None:
     """Read the Enpal firmware version from the sidebar of the box.
 
-    Uses the start page, with the deviceMessages page as fallback. Returns
-    the dotted version string (e.g. "8.53.2") or None if the box is
-    unreachable or the version could not be parsed.
+    Uses the start page, with the deviceMessages page and then the status
+    endpoint of the Enpal API as fallbacks. Returns the dotted version
+    string (e.g. "8.53.2") or None if the box is unreachable or the version
+    could not be parsed.
     """
     session = async_get_clientsession(hass)
     base = box_base_url(url)
@@ -317,8 +319,24 @@ async def get_firmware_version(hass, url: str) -> str | None:
         if version:
             _LOGGER.debug("[Enpal] Detected firmware version: %s", version)
             return version
+    version = await _firmware_version_from_api(session, url)
+    if version:
+        _LOGGER.debug("[Enpal] Firmware version from the Enpal API status: %s", version)
+        return version
     _LOGGER.debug("[Enpal] Could not detect the firmware version at %s", base)
     return None
+
+
+async def _firmware_version_from_api(session, url: str) -> str | None:
+    """Box version reported by the Enpal API status endpoint, if any."""
+    from .api.enpal_api_client import psk_status
+
+    try:
+        status = await psk_status(session, host_from_url(url), timeout=10)
+    except (EnpalApiError, ValueError):
+        return None
+    match = re.search(r"[0-9]+(?:\.[0-9]+)+", status.box_version or "")
+    return match.group(0) if match else None
 
 
 def get_firmware_warning(hass, version: str | None) -> str:

@@ -107,8 +107,9 @@ async def _probe_web_page(session, url: str, timeout: int) -> bool:
 async def _probe_psk_status(session, ip: str, timeout: int) -> bool:
     """Whether the host answers like the PSK status endpoint of the Enpal API.
 
-    The answer is a bare number (seconds the setup window is still open), a
-    weak marker on its own; it is only consulted when neither the start
+    The endpoint answers with a small JSON object (versions, PSK state,
+    setup window); early drafts answered with a bare number of seconds,
+    which is still accepted. It is only consulted when neither the start
     page nor the deviceMessages page matched, e.g. on a box without web
     interface.
     """
@@ -132,7 +133,7 @@ async def check_enpal_device(hass: HomeAssistant, ip: str, timeout: int = 2) -> 
     Primary marker is the start page of the box (product name "Smart Energy
     Manager" or the firmware line). Older firmware is recognised by its
     deviceMessages page, boxes without web interface by the PSK status
-    endpoint of the Enpal API, which answers with a plain number. The URL
+    endpoint of the Enpal API. The URL
     keeps its historic form ending in /deviceMessages.
 
     Args:

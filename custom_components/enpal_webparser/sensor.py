@@ -230,8 +230,8 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
                 and api_client.auth_failures >= ENPAL_API_AUTH_FAILURE_THRESHOLD
             ):
                 _LOGGER.error(
-                    "[Enpal API] Handshake failed %d times in a row; the PSK is "
-                    "probably no longer valid. Asking for a new one.",
+                    "[Enpal API] The box rejected the PSK %d times in a row; it is "
+                    "no longer valid. Asking for a new one.",
                     api_client.auth_failures,
                 )
                 await api_client.close()

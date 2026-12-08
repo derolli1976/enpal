@@ -4,15 +4,15 @@
 # An aiohttp test server that speaks the protocol as the client expects it:
 # PSK status endpoint, enrolment (Noise NN), encrypted session (Noise
 # NNpsk0) with value stream, split responses, wallbox requests, PSK renewal
-# and a rate limit. Written from scratch for these tests; behaviour that is
-# not specified (e.g. what happens on a rate-limit violation) is an
-# assumption and marked as such.
+# with a pending key, session limit and rate limit. Written from scratch for
+# these tests. Switches reproduce the behaviour of the first draft (bare
+# number as status, no close code, no `last` in the stream) so that the
+# client's fallbacks stay covered.
 #
 
 import asyncio
 import json
 import os
-import re
 import time
 from collections import deque
 from typing import Any, Dict, List, Optional
@@ -23,11 +23,7 @@ from noise.connection import NoiseConnection
 
 NN = b"Noise_NN_25519_ChaChaPoly_BLAKE2s"
 NNPSK0 = b"Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s"
-KEY_PATTERN = re.compile(r"^[A-Z][a-zA-Z0-9.]*$")
-
-# Assumption: the box closes a session that exceeds the rate limit with
-# WebSocket close code 1008 (policy violation).
-RATE_LIMIT_CLOSE_CODE = 1008
+PSK_REJECTED_CLOSE_CODE = 4001
 
 
 def make_value(key, value, unit=None, device_type=None, status="available",
@@ -65,13 +61,25 @@ class MockEnpalBox:
 
     def __init__(self, values: Optional[List[Dict[str, Any]]] = None,
                  psk: Optional[bytes] = None, enrol_window: int = 0,
-                 chunk_size: int = 50, rate_limit: int = 4, rate_period: float = 1.0):
+                 chunk_size: int = 50, rate_limit: int = 4, rate_period: float = 1.0,
+                 max_sessions: int = 8, legacy: bool = False):
         self.values: Dict[str, Dict[str, Any]] = {v["key"]: v for v in (values or [])}
         self.psk = psk
         self.enrol_window = enrol_window
         self.chunk_size = chunk_size
         self.rate_limit = rate_limit
         self.rate_period = rate_period
+        self.max_sessions = max_sessions
+        # First draft: status as bare number, no close code for a wrong PSK,
+        # no `last` in the value stream.
+        self.legacy = legacy
+        self.box_version = "9.1.0"
+        self.api_version = "0.2.0"
+        # Renewed key that becomes the only one once a session used it.
+        self.pending_psk: Optional[bytes] = None
+        self.close_code_for_wrong_psk: Optional[int] = (
+            None if legacy else PSK_REJECTED_CLOSE_CODE
+        )
         self.charge_mode = "solar"
         self.wallbox_error: Optional[Dict[str, Any]] = None
         self.reflect_wallbox_changes = True
@@ -80,7 +88,8 @@ class MockEnpalBox:
         self.received: List[Dict[str, Any]] = []
         self.sessions: set = set()
         self.session_count = 0
-        self.rate_limit_closes = 0
+        self.rate_limited = 0
+        self.rejected_handshakes = 0
         self._server: Optional[TestServer] = None
 
     # -- lifecycle --------------------------------------------------------
@@ -127,8 +136,7 @@ class MockEnpalBox:
             self.values[value["key"]] = value
         for session in list(self.sessions):
             if session.streaming:
-                for chunk in self._chunks(values):
-                    await session.send({"type": "values", "values": chunk})
+                await self._send_values(session, values)
 
     async def drop_sessions(self) -> None:
         for session in list(self.sessions):
@@ -142,7 +150,15 @@ class MockEnpalBox:
                             content_type="text/html")
 
     async def _status(self, request):
-        return web.Response(text=str(max(0, self.enrol_window)))
+        window = max(0, self.enrol_window)
+        if self.legacy:
+            return web.Response(text=str(window))
+        return web.json_response({
+            "smartEnergyManagerVersion": self.box_version,
+            "customIntegrationInterfaceVersion": self.api_version,
+            "enrolmentFor": window,
+            "pskConfigured": self.psk is not None,
+        })
 
     async def _enrol(self, request):
         if self.enrol_window <= 0:
@@ -166,20 +182,21 @@ class MockEnpalBox:
     async def _session(self, request):
         if self.psk is None:
             return web.Response(status=404)
+        if len(self.sessions) >= self.max_sessions:
+            return web.Response(status=503)
         ws = web.WebSocketResponse()
         await ws.prepare(request)
-        noise = NoiseConnection.from_name(NNPSK0)
-        noise.set_psks(self.psk)
-        noise.set_as_responder()
-        noise.start_handshake()
         msg = await ws.receive()
         if msg.type != WSMsgType.BINARY:
             await ws.close()
             return ws
-        try:
-            noise.read_message(bytes(msg.data))
-        except Exception:  # wrong PSK: the box just drops the connection
-            await ws.close()
+        noise = self._accept_handshake(bytes(msg.data))
+        if noise is None:
+            self.rejected_handshakes += 1
+            if self.close_code_for_wrong_psk is None:
+                await ws.close()
+            else:
+                await ws.close(code=self.close_code_for_wrong_psk)
             return ws
         await ws.send_bytes(bytes(noise.write_message()))
 
@@ -191,19 +208,24 @@ class MockEnpalBox:
             async for msg in ws:
                 if msg.type != WSMsgType.BINARY:
                     continue
-                now = time.monotonic()
-                times.append(now)
-                while times and now - times[0] >= self.rate_period:
-                    times.popleft()
-                if len(times) > self.rate_limit:
-                    self.rate_limit_closes += 1
-                    await ws.close(code=RATE_LIMIT_CLOSE_CODE)
-                    break
                 try:
                     message = json.loads(bytes(noise.decrypt(bytes(msg.data))))
                 except Exception:
                     await ws.close()
                     break
+                now = time.monotonic()
+                while times and now - times[0] >= self.rate_period:
+                    times.popleft()
+                if len(times) >= self.rate_limit:
+                    # Declined: neither processed nor counted.
+                    self.rate_limited += 1
+                    answer = {"type": "error", "code": "rateLimited",
+                              "message": "Too many messages."}
+                    if isinstance(message, dict) and "corrId" in message:
+                        answer["corrId"] = message["corrId"]
+                    await session.send(answer)
+                    continue
+                times.append(now)
                 self.received.append(message)
                 await self._handle(session, message)
         finally:
@@ -211,6 +233,34 @@ class MockEnpalBox:
         return ws
 
     # -- protocol ---------------------------------------------------------
+
+    def _accept_handshake(self, first_message: bytes) -> Optional[NoiseConnection]:
+        """Responder state for the first handshake message, None if no key fits.
+
+        A pending renewed key is tried first; using it makes it the only key.
+        """
+        candidates = [k for k in (self.pending_psk, self.psk) if k is not None]
+        for psk in candidates:
+            noise = NoiseConnection.from_name(NNPSK0)
+            noise.set_psks(psk)
+            noise.set_as_responder()
+            noise.start_handshake()
+            try:
+                noise.read_message(first_message)
+            except Exception:
+                continue
+            if psk == self.pending_psk:
+                self.psk, self.pending_psk = psk, None
+            return noise
+        return None
+
+    async def _send_values(self, session: _Session, values) -> None:
+        chunks = [c for c in self._chunks(list(values)) if c]
+        for index, chunk in enumerate(chunks):
+            message: Dict[str, Any] = {"type": "values", "values": chunk}
+            if not self.legacy:
+                message["last"] = index == len(chunks) - 1
+            await session.send(message)
 
     def _chunks(self, items):
         size = max(1, self.chunk_size)
@@ -223,9 +273,7 @@ class MockEnpalBox:
             return
         if kind == "startValueStream":
             session.streaming = True
-            for chunk in self._chunks(list(self.values.values())):
-                if chunk:
-                    await session.send({"type": "values", "values": chunk})
+            await self._send_values(session, self.values.values())
         elif kind == "stopValueStream":
             session.streaming = False
         elif kind == "allValueKeysRequest":
@@ -238,11 +286,9 @@ class MockEnpalBox:
             await self._send_split(session, "allValueKeysResponse", corr, "keys", keys)
         elif kind == "valuesRequest":
             keys = message.get("keys")
-            if not isinstance(keys, list) or not all(
-                isinstance(k, str) and KEY_PATTERN.match(k) for k in keys
-            ):
+            if not isinstance(keys, list) or not all(isinstance(k, str) for k in keys):
                 await session.send({"type": "error", "corrId": corr,
-                                    "code": "invalidMessage", "message": "Invalid key."})
+                                    "code": "invalidMessage", "message": "Invalid keys."})
                 return
             results = [self.values.get(k) or {"status": "unknown", "key": k,
                                               "reason": "Unknown key."} for k in keys]
@@ -263,11 +309,12 @@ class MockEnpalBox:
             await self._wallbox_action(session, "stopChargingResponse", corr, status="Finishing")
         elif kind == "renewPskRequest":
             if self.renew_fails:
-                await session.send({"type": "error", "corrId": corr, "code": "internalError",
-                                    "message": "Could not persist."})
+                await session.send({"type": "renewPskResponse", "corrId": corr,
+                                    "error": "Mock: key not stored."})
                 return
             new_psk = os.urandom(32)
-            self.psk = new_psk
+            # The former key stays valid until a session used the new one.
+            self.pending_psk = new_psk
             await session.send({"type": "renewPskResponse", "corrId": corr,
                                 "psk": new_psk.hex()})
             await self.drop_sessions()

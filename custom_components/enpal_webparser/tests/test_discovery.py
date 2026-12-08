@@ -156,6 +156,24 @@ async def test_check_enpal_device_by_psk_status_only():
 
 
 @pytest.mark.asyncio
+async def test_check_enpal_device_by_psk_status_object():
+    from aiohttp import web
+
+    async def _status(request):
+        return web.json_response({"smartEnergyManagerVersion": "9.1.0",
+                                  "customIntegrationInterfaceVersion": "0.2.0",
+                                  "enrolmentFor": 0, "pskConfigured": False})
+
+    async def _other_json(request):
+        return web.json_response({"status": "ok"})
+
+    host, result = await _check_against({"/api/psk/status": _status})
+    assert result == f"http://{host}/deviceMessages"
+    _, result = await _check_against({"/api/psk/status": _other_json})
+    assert result is None
+
+
+@pytest.mark.asyncio
 async def test_check_enpal_device_ignores_other_numeric_pages():
     from aiohttp import web
 

@@ -52,7 +52,7 @@ async def _async_start_enpal_api(hass: HomeAssistant, entry: ConfigEntry):
     """Create the Enpal API client and wait for its first snapshot.
 
     Raises ConfigEntryAuthFailed (Home Assistant then asks for a new PSK)
-    when the handshake keeps failing or no PSK is set up on the box, and
+    when the box keeps rejecting the PSK or has none set up, and
     ConfigEntryNotReady when the box is merely not reachable.
     """
     from .api.enpal_api_client import AUTH_ERRORS, EnpalLocalApiClient, parse_psk

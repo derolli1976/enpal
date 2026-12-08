@@ -20,7 +20,6 @@ import pytest
 from custom_components.enpal_webparser.api.enpal_api_mapping import (
     api_value_to_sensors,
     build_sensor_list,
-    key_matches_spec_pattern,
     resolve_group,
 )
 from custom_components.enpal_webparser.const import (
@@ -485,15 +484,6 @@ def test_duplicate_ids_keep_first():
     second = [{"name": "Inverter: Power DC Total", "group": "Inverter", "value": 2}]
     sensors = build_sensor_list({"a": first, "b": second})
     assert [s["value"] for s in sensors] == [1]
-
-
-# ---------------------------------------------------------------------------
-# Key pattern of the API schema (finding for Enpal)
-# ---------------------------------------------------------------------------
-
-def test_key_pattern_rejects_known_keys_with_dash():
-    rejected = sorted(k for k in SENSOR_KEY_GROUPS if not key_matches_spec_pattern(k))
-    assert rejected == [f"LTE.Fail-over.Message.{i}" for i in range(5)]
 
 
 @pytest.mark.parametrize("raw, expected", [

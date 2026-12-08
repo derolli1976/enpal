@@ -17,7 +17,6 @@ decides for keys the table does not know.
 from __future__ import annotations
 
 import math
-import re
 from typing import Any, Dict, Iterable, List, Optional
 
 from ..const import (
@@ -244,11 +243,3 @@ def build_sensor_list(sensors_by_key: Dict[str, List[Dict[str, Any]]]) -> List[D
             seen.add(uid)
             sensors.append(sensor)
     return add_calculated_current_sensors(sensors)
-
-
-_KEY_PATTERN = re.compile(r"^[A-Z][a-zA-Z0-9.]*$")
-
-
-def key_matches_spec_pattern(key: str) -> bool:
-    """Whether a key is accepted by the key pattern of the API schema."""
-    return bool(_KEY_PATTERN.match(key))

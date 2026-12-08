@@ -45,7 +45,6 @@ from custom_components.enpal_webparser.api.enpal_api_client import (  # noqa: E4
 from custom_components.enpal_webparser.api.enpal_api_mapping import (  # noqa: E402
     api_value_to_sensors,
     build_sensor_list,
-    key_matches_spec_pattern,
 )
 
 PSK_ENV = "ENPAL_API_PSK"
@@ -64,7 +63,7 @@ def _load_psk(args) -> bytes:
 
 
 async def _client(session, args, **kwargs) -> EnpalLocalApiClient:
-    client = EnpalLocalApiClient(session, args.host, _load_psk(args), heartbeat=120, **kwargs)
+    client = EnpalLocalApiClient(session, args.host, _load_psk(args), **kwargs)
     if not await client.connect():
         error = client.last_error
         await client.close()
@@ -73,13 +72,18 @@ async def _client(session, args, **kwargs) -> EnpalLocalApiClient:
 
 
 async def cmd_status(session, args):
-    seconds = await psk_status(session, host_from_url(args.host))
-    print(f"setup window open for {seconds} s" if seconds else "setup window closed")
+    status = await psk_status(session, host_from_url(args.host))
+    configured = {True: "yes", False: "no", None: "not reported"}[status.psk_configured]
+    print(f"box version:       {status.box_version or 'not reported'}")
+    print(f"interface version: {status.api_version or 'not reported'}")
+    print(f"PSK configured:    {configured}")
+    print(f"setup window:      open for {status.enrolment_for} s"
+          if status.enrolment_for else "setup window:      closed")
 
 
 async def cmd_enrol(session, args):
     host = host_from_url(args.host)
-    seconds = await psk_status(session, host)
+    seconds = (await psk_status(session, host)).enrolment_for
     if not seconds:
         raise SystemExit("Setup window closed: switch the box off for 5-10 minutes first.")
     print(f"Setup window open for {seconds} s. This creates a NEW key; every other client "
@@ -105,8 +109,7 @@ async def cmd_keys(session, args):
     finally:
         await client.close()
     for info in sorted(keys, key=lambda k: k["key"]):
-        flag = "" if key_matches_spec_pattern(info["key"]) else "   <- does not match key pattern"
-        print(f"{info['key']:<60} {info.get('deviceType') or '-'}{flag}")
+        print(f"{info['key']:<60} {info.get('deviceType') or '-'}")
     print(f"{len(keys)} keys")
 
 
@@ -224,7 +227,7 @@ def main() -> int:
         p.set_defaults(func=func)
         return p
 
-    _add("status", cmd_status, "remaining time of the PSK setup window")
+    _add("status", cmd_status, "box and interface version, PSK state and setup window")
     _add("enrol", cmd_enrol, "get a new PSK (invalidates the old one)").add_argument(
         "--yes", action="store_true", help="do not ask for confirmation")
     _add("keys", cmd_keys, "list all value keys with device type")

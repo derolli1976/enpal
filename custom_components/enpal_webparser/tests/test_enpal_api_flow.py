@@ -22,9 +22,11 @@ from custom_components.enpal_webparser.api.enpal_api_client import (
     ApiNotSupported,
     CannotConnect,
     EnrolmentClosed,
+    HandshakeDropped,
     PskAuthFailed,
     PskNotConfigured,
     ProtocolError,
+    SessionLimitReached,
 )
 from custom_components.enpal_webparser.config_flow import (
     DATA_SOURCES,
@@ -76,6 +78,8 @@ def test_error_keys():
     assert error_key(PskAuthFailed()) == "psk_auth_failed"
     assert error_key(EnrolmentClosed()) == "enrol_window_closed"
     assert error_key(CannotConnect()) == "cannot_connect"
+    assert error_key(HandshakeDropped()) == "cannot_connect"
+    assert error_key(SessionLimitReached()) == "session_limit"
     assert error_key(ProtocolError()) == "api_protocol_error"
 
 
@@ -400,14 +404,14 @@ def test_wallbox_source_selector_translates_auto_only():
 # Boxes without /deviceMessages, add-on hint
 # ---------------------------------------------------------------------------
 
-async def _status_only_server(with_page: bool):
+async def _status_only_server(with_page: bool, status_body: str = "0"):
     from aiohttp import web
     from aiohttp.test_utils import TestServer
 
     app = web.Application()
 
     async def _status(request):
-        return web.Response(text="0")
+        return web.Response(text=status_body)
 
     async def _start_page(request):
         return web.Response(
@@ -435,6 +439,39 @@ async def test_detect_box_interfaces(session, monkeypatch, with_page, expected):
         url = f"http://{server.host}:{server.port}/deviceMessages"
         assert await config_flow.detect_box_interfaces(MagicMock(), url) == expected
         assert await config_flow.validate_enpal_url(MagicMock(), url) is True
+    finally:
+        await server.close()
+
+
+STATUS_OBJECT = ('{"smartEnergyManagerVersion": "Smart Energy Manager 9.1.0",'
+                 ' "customIntegrationInterfaceVersion": "0.2.0",'
+                 ' "enrolmentFor": 0, "pskConfigured": true}')
+
+
+@pytest.mark.asyncio
+async def test_detect_box_interfaces_with_status_object(session, monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    server = await _status_only_server(False, STATUS_OBJECT)
+    try:
+        url = f"http://{server.host}:{server.port}/deviceMessages"
+        assert await config_flow.detect_box_interfaces(MagicMock(), url) == (False, True)
+    finally:
+        await server.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("body, expected", [(STATUS_OBJECT, "9.1.0"), ("0", None)])
+async def test_firmware_version_from_status_endpoint(session, monkeypatch, body, expected):
+    """Without a web interface the version comes from the status endpoint."""
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    server = await _status_only_server(False, body)
+    try:
+        url = f"http://{server.host}:{server.port}/deviceMessages"
+        assert await config_flow.get_firmware_version(MagicMock(), url) == expected
     finally:
         await server.close()
 
