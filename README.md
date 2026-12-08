@@ -20,9 +20,9 @@ Eine Home Assistant Custom Integration zur lokalen Überwachung von Enpal Solara
 
 ---
 
-## 🧪 Beta 3.4.0b1: Enpal API
+## 🧪 Beta 3.4.0b2: Enpal API
 
-Die Beta unterstützt als zusätzliche Datenquelle die neue offizielle lokale Schnittstelle von Enpal ("Enpal API (Beta)"). Sie braucht eine Firmware der Enpal Box, die diese Schnittstelle bereits anbietet. Die bisherigen Datenquellen bleiben unverändert. Details im Abschnitt [Enpal API (Beta)](#enpal-api-beta) und in den [Release Notes 3.4.0b1](docs/RELEASE_NOTES_3.4.0b1.md).
+Die Beta unterstützt als zusätzliche Datenquelle die neue offizielle lokale Schnittstelle von Enpal ("Enpal API (Beta)"). Sie braucht eine Firmware der Enpal Box, die diese Schnittstelle bereits anbietet. Die bisherigen Datenquellen bleiben unverändert. Details im Abschnitt [Enpal API (Beta)](#enpal-api-beta) und in den Release Notes zu [3.4.0b1](docs/RELEASE_NOTES_3.4.0b1.md) und [3.4.0b2](docs/RELEASE_NOTES_3.4.0b2.md).
 
 ## 🆕 Neu in Version 3.3.0
 
