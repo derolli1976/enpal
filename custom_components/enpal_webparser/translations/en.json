@@ -41,7 +41,8 @@
         "description": "The Enpal API (beta) needs a pre-shared key (PSK) that the Enpal Box generates. The interface requires a box firmware that already provides it.\n\nChoose how to get the key for {host}:",
         "menu_options": {
           "api_psk_enrol": "Get a new key from the Enpal Box",
-          "api_psk_manual": "Enter an existing key (e.g. from evcc)"
+          "api_psk_manual": "Enter an existing key (e.g. from evcc)",
+          "api_psk_fallback": "Continue without the Enpal API for now (WebSocket or HTML; switching later is offered under Repairs)"
         }
       },
       "api_psk_enrol": {
@@ -117,7 +118,8 @@
         "description": "The Enpal API (beta) needs a pre-shared key (PSK) that the Enpal Box generates. The interface requires a box firmware that already provides it.\n\nChoose how to get the key for {host}:",
         "menu_options": {
           "api_psk_enrol": "Get a new key from the Enpal Box",
-          "api_psk_manual": "Enter an existing key (e.g. from evcc)"
+          "api_psk_manual": "Enter an existing key (e.g. from evcc)",
+          "api_psk_fallback": "Continue without the Enpal API for now (WebSocket or HTML; switching later is offered under Repairs)"
         }
       },
       "api_psk_enrol": {
@@ -214,6 +216,61 @@
           "entry_not_found": "The integration entry could no longer be found."
         }
       }
+    },
+    "enpal_api_available": {
+      "title": "Enpal API available (firmware {firmware_version})",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Switch to the Enpal API",
+            "description": "Your Enpal Box runs firmware {firmware_version} and offers the Enpal API (beta). It is the official local interface of Enpal: the box sends new values by itself over an encrypted connection, the web page is no longer read.\n\nEntity IDs, history, statistics and the Energy Dashboard stay as they are.\n\nThe switch needs a key (PSK) from the box. If another program (e.g. evcc, ioBroker) already uses the Enpal API, enter its key in the next step. A new key from the box makes the previous one invalid.\n\nConfirm to set up the key and switch the data source. To keep the current data source, ignore this message."
+          },
+          "api_psk": {
+            "title": "Enpal API: set up the key",
+            "description": "The Enpal API (beta) needs a pre-shared key (PSK) that the Enpal Box generates. The interface requires a box firmware that already provides it.\n\nChoose how to get the key for {host}:",
+            "menu_options": {
+              "api_psk_enrol": "Get a new key from the Enpal Box",
+              "api_psk_manual": "Enter an existing key (e.g. from evcc)"
+            }
+          },
+          "api_psk_enrol": {
+            "title": "Open the setup window on the Enpal Box",
+            "description": "The box hands out a new key only for a short time after a power cut:\n\n1. Switch the Enpal Box off with its built-in circuit breaker.\n2. Leave it off for 5 to 10 minutes.\n3. Switch it on again and wait until it has started.\n4. Continue here within 10 minutes.\n\nConfirm to check whether the setup window of {host} is open."
+          },
+          "api_psk_enrol_confirm": {
+            "title": "Request a new key",
+            "description": "The setup window is open for another {remaining} (min:s).\n\n⚠️ Requesting a key creates a NEW key and makes the previous one invalid. Other programs that use the Enpal API (e.g. evcc, ioBroker) need the new key afterwards.\n\nConfirming requests the key now."
+          },
+          "api_psk_manual": {
+            "title": "Enter an existing key",
+            "description": "Enter the key that another program (e.g. evcc) already uses for {host}: 64 hexadecimal characters.",
+            "data": {
+              "api_psk": "Pre-shared key (64 hex characters)"
+            }
+          },
+          "api_psk_show": {
+            "title": "New key stored",
+            "description": "The new key has been stored. Copy it now if other programs (e.g. evcc, ioBroker) use the Enpal API, they need this key from now on. It is not shown again.\n\n`{psk}`"
+          }
+        },
+        "error": {
+          "enrol_window_closed": "The setup window of the Enpal Box is closed. Switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",
+          "cannot_connect": "The Enpal Box cannot be reached.",
+          "api_not_supported": "The Enpal Box does not offer the Enpal API. A newer firmware is required.",
+          "psk_not_configured": "No key is set up on the Enpal Box yet. Get a new key from the box.",
+          "psk_auth_failed": "The Enpal Box rejected the key. Check the key or get a new one.",
+          "api_protocol_error": "Unexpected answer of the Enpal API. Please check the log.",
+          "invalid_psk_format": "The key must consist of exactly 64 hexadecimal characters (0-9, a-f).",
+          "session_limit": "The Enpal Box already serves the maximum number of connections. Stop other programs using the Enpal API (e.g. evcc or ioBroker) or try again later."
+        },
+        "abort": {
+          "entry_not_found": "The integration entry could no longer be found."
+        }
+      }
+    },
+    "legacy_wallbox_addon": {
+      "title": "Legacy wallbox add-on no longer needed",
+      "description": "The integration uses the Enpal API and controls the wallbox directly over it. The legacy wallbox add-on (the \"App\") is no longer supported or needed, and it could send commands of its own.\n\nPlease uninstall the add-on. This message disappears once it no longer answers."
     }
   },
   "selector": {
@@ -237,11 +294,11 @@
     },
     "data_source": {
       "options": {
-        "auto": "Auto-detect (recommended)",
-        "websocket": "WebSocket (real-time)",
-        "html": "HTML polling (legacy)",
-        "influxdb": "InfluxDB (expert, token required)",
-        "enpal_api": "Enpal API (Beta)"
+        "auto": "Auto-detect (recommended, Enpal API first)",
+        "enpal_api": "Enpal API (official, beta)",
+        "websocket": "WebSocket (unofficial, real-time)",
+        "influxdb": "InfluxDB (unofficial, expert, token required)",
+        "html": "HTML polling (legacy)"
       }
     },
     "wallbox_source": {

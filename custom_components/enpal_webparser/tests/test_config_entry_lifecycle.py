@@ -105,6 +105,9 @@ def runtime(monkeypatch):
     )
     state.new_client = Client
     monkeypatch.setattr(integration, "async_setup_devices", Mock(return_value="device"))
+    # The Enpal API offer check has its own tests (test_enpal_api_offer.py).
+    state.api_check = Mock()
+    monkeypatch.setattr(integration, "async_start_enpal_api_check", state.api_check)
     monkeypatch.setattr(integration, "WallboxApiClient", Client)
     monkeypatch.setattr(sensor, "EnpalWebSocketClient", Client)
     monkeypatch.setattr(sensor, "DataUpdateCoordinator", Coordinator)
@@ -128,6 +131,7 @@ async def test_connection_failure_does_not_register_platforms(runtime):
     runtime.fail_connect = True
     with pytest.raises(ConfigEntryNotReady):
         await integration.async_setup_entry(runtime.hass, runtime.entry)
+    runtime.api_check.assert_not_called()
 
     runtime.hass.config_entries.async_forward_entry_setups.assert_not_awaited()
     assert all(client.closed for client in runtime.clients)
@@ -138,6 +142,7 @@ async def test_connection_failure_does_not_register_platforms(runtime):
 @pytest.mark.asyncio
 async def test_first_fetch_precedes_platform_registration(runtime):
     assert await integration.async_setup_entry(runtime.hass, runtime.entry)
+    runtime.api_check.assert_called_once_with(runtime.hass, runtime.entry)
     assert runtime.events.index("fetch") < runtime.events.index("forward")
     assert runtime.events.count("fetch") == 1
     assert runtime.events.count("connect") == 1

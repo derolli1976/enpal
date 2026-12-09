@@ -125,8 +125,12 @@ class EnpalWebSocketClient(EnpalApiClient):
     # Keep-alive ping interval (seconds) — matches Blazor Server expectation
     _PING_INTERVAL = 15
 
-    def __init__(self, base_url: str, groups: List[str] = None, excluded_groups: List[str] = None):
+    def __init__(self, base_url: str, groups: List[str] = None, excluded_groups: List[str] = None,
+                 probe: bool = False):
         self.base_url = base_url.rstrip('/')
+        # Probe connections (data source detection) expect to fail on boxes
+        # without the WebSocket interface; their failure is logged at debug.
+        self._probe = probe
         self.groups = groups or [
             'Battery', 'Inverter', 'IoTEdgeDevice',
             'PowerSensor', 'Wallbox', 'Site Data', 'Heatpump', 'ControlBox',
@@ -262,7 +266,10 @@ class EnpalWebSocketClient(EnpalApiClient):
             return True
 
         except Exception as e:
-            _LOGGER.error("[Enpal WebSocket] Connection failed: %s", e, exc_info=True)
+            if self._probe:
+                _LOGGER.debug("[Enpal WebSocket] Probe connection failed: %s", e)
+            else:
+                _LOGGER.error("[Enpal WebSocket] Connection failed: %s", e, exc_info=True)
             await self.close()
             return False
 

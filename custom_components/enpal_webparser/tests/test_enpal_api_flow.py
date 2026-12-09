@@ -11,7 +11,7 @@
 import json
 import os
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import aiohttp
 import pytest
@@ -185,11 +185,19 @@ async def test_show_step_displays_key_once():
 
 
 def test_data_source_choices_are_translated():
-    assert DATA_SOURCES[-1] == "enpal_api"
+    # The official interface first, then the unofficial and legacy ones.
+    assert DATA_SOURCES == ["auto", "enpal_api", "websocket", "influxdb", "html"]
+    marks = {"en": ("official", "unofficial", "legacy"),
+             "de": ("offiziell", "inoffiziell", "Legacy")}
     for lang in ("en", "de"):
         data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
-        assert set(data["selector"]["data_source"]["options"]) == set(DATA_SOURCES)
-        assert data["selector"]["data_source"]["options"]["enpal_api"] == "Enpal API (Beta)"
+        labels = data["selector"]["data_source"]["options"]
+        assert list(labels) == DATA_SOURCES
+        official, unofficial, legacy = marks[lang]
+        assert labels["enpal_api"].startswith("Enpal API (" + official)
+        assert unofficial in labels["websocket"] and unofficial in labels["influxdb"]
+        assert legacy in labels["html"]
+        assert "Enpal API" in labels["auto"]
         assert set(data["selector"]["setup_mode"]["options"]) == {"discover", "manual"}
         assert data["selector"]["discovered_device"]["options"]["manual"]
         assert data["selector"]["api_psk_action"]["options"]["renew"]
@@ -511,7 +519,80 @@ def test_wallbox_addon_hint(source, shown):
     hass.config.language = "de"
     text = get_wallbox_addon_warning(hass, {"use_wallbox": True, "data_source": source})
     assert bool(text) is shown
+    # With the Enpal API the add-on is not needed at all: uninstall it.
+    assert ("deinstalliere" in text) is (source == "enpal_api")
     assert not get_wallbox_addon_warning(hass, {"use_wallbox": False, "data_source": source})
+
+
+def test_wallbox_addon_hint_english():
+    from custom_components.enpal_webparser.config_flow import get_wallbox_addon_warning
+
+    hass = MagicMock()
+    hass.config.language = "en"
+    text = get_wallbox_addon_warning(hass, {"use_wallbox": True, "data_source": "enpal_api"})
+    assert "uninstall" in text and "no longer supported" in text
+
+
+# ---------------------------------------------------------------------------
+# "auto": the Enpal API first, then WebSocket, then HTML
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("api, websocket, expected", [
+    (True, True, "enpal_api"), (True, False, "enpal_api"),
+    (False, True, "websocket"), (False, False, "html"),
+])
+async def test_auto_prefers_enpal_api(session, monkeypatch, api, websocket, expected):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    detect_ws = AsyncMock(return_value=websocket)
+    monkeypatch.setattr(config_flow, "detect_websocket_support", detect_ws)
+    if api:
+        async with MockEnpalBox(psk=None) as box:
+            result = await config_flow.resolve_auto_data_source(
+                MagicMock(), f"http://{box.host}/deviceMessages")
+        detect_ws.assert_not_called()
+    else:
+        # No Enpal API: nothing answers the status request.
+        result = await config_flow.resolve_auto_data_source(
+            MagicMock(), "http://127.0.0.1:1/deviceMessages")
+        detect_ws.assert_called_once()
+    assert result == expected
+
+
+@pytest.mark.asyncio
+async def test_auto_in_options_resolves_to_enpal_api(session, monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    monkeypatch.setattr(config_flow, "validate_enpal_url", AsyncMock(return_value=True))
+    async with MockEnpalBox(psk=None) as box:
+        result, errors = await config_flow.process_user_input(
+            MagicMock(), {"url": f"http://{box.host}/deviceMessages", "interval": 60,
+                          "data_source": "auto", "use_wallbox": True})
+    assert errors == {}
+    assert result["data_source"] == "enpal_api"
+
+
+@pytest.mark.asyncio
+async def test_auto_in_setup_leads_to_key_setup(session, monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    monkeypatch.setattr(config_flow, "get_firmware_version", AsyncMock(return_value="8.53.2"))
+    async with MockEnpalBox(psk=None) as box:
+        flow = _config_flow()
+        flow.hass.config.language = "de"
+        flow._url = f"http://{box.host}/deviceMessages"
+        flow.async_set_unique_id = AsyncMock()
+        flow._abort_if_unique_id_configured = Mock()
+        result = await flow.async_step_configure(
+            {"interval": 60, "data_source": "auto", "use_wallbox": True})
+        host = box.host
+    assert result["type"] == "menu" and result["step_id"] == "api_psk"
+    assert flow._pending_options["data_source"] == "enpal_api"
+    assert flow._api_host == host
 
 
 def test_german_texts_use_informal_address():
@@ -545,3 +626,95 @@ async def test_wallbox_sources_ignore_other_clients(monkeypatch):
         get=MagicMock(side_effect=RuntimeError("no network in test"))))
     options = await config_flow.get_wallbox_source_options(hass, "http://x/deviceMessages", "e1")
     assert options == {"auto": "Auto-detect (recommended)"}
+
+
+# ---------------------------------------------------------------------------
+# Way out after "auto": go on without the Enpal API
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_menu_offers_fallback_only_after_auto():
+    flow = _Flow("192.168.1.50")
+    assert "api_psk_fallback" not in (await flow.async_step_api_psk())["menu_options"]
+    flow._api_auto_selected = True
+    assert (await flow.async_step_api_psk())["menu_options"] == [
+        "api_psk_enrol", "api_psk_manual", "api_psk_fallback"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("websocket, expected", [(True, "websocket"), (False, "html")])
+async def test_setup_fallback_creates_entry_without_api(session, monkeypatch, websocket, expected):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    monkeypatch.setattr(config_flow, "get_firmware_version", AsyncMock(return_value="8.53.2"))
+    monkeypatch.setattr(config_flow, "detect_websocket_support", AsyncMock(return_value=websocket))
+    async with MockEnpalBox(psk=None) as box:
+        flow = _config_flow()
+        flow.hass.config.language = "de"
+        flow._url = f"http://{box.host}/deviceMessages"
+        flow.async_set_unique_id = AsyncMock()
+        flow._abort_if_unique_id_configured = Mock()
+        result = await flow.async_step_configure(
+            {"interval": 60, "data_source": "auto", "use_wallbox": True})
+        assert "api_psk_fallback" in result["menu_options"]
+        result = await flow.async_step_api_psk_fallback()
+    assert result["type"] == "create_entry"
+    assert result["options"]["data_source"] == expected
+    assert result["options"]["use_wallbox"] is True
+    assert "psk" not in result["data"]
+
+
+@pytest.mark.asyncio
+async def test_explicit_api_choice_has_no_fallback(session, monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: session)
+    monkeypatch.setattr(config_flow, "get_firmware_version", AsyncMock(return_value="8.53.2"))
+    async with MockEnpalBox(psk=None) as box:
+        flow = _config_flow()
+        flow.hass.config.language = "de"
+        flow._url = f"http://{box.host}/deviceMessages"
+        flow.async_set_unique_id = AsyncMock()
+        flow._abort_if_unique_id_configured = Mock()
+        result = await flow.async_step_configure(
+            {"interval": 60, "data_source": "enpal_api", "use_wallbox": False})
+    assert result["menu_options"] == ["api_psk_enrol", "api_psk_manual"]
+
+
+@pytest.mark.asyncio
+async def test_options_fallback_keeps_other_options(monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "detect_websocket_support", AsyncMock(return_value=True))
+    entry = MagicMock()
+    entry.data = {"use_options_flow": True}
+    entry.options = {"url": "http://192.168.1.50/deviceMessages", "data_source": "html"}
+    flow = config_flow.EnpalOptionsFlowHandler(entry)
+    flow.hass = MagicMock()
+    flow._pending_options = {"url": "http://192.168.1.50/deviceMessages",
+                             "data_source": "enpal_api", "interval": 30}
+    flow._api_auto_selected = True
+    result = await flow.async_step_api_psk_fallback()
+    assert result["type"] == "create_entry"
+    assert result["data"] == {"url": "http://192.168.1.50/deviceMessages",
+                              "data_source": "websocket", "interval": 30}
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_fallback_is_translated(lang):
+    data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+    for section in ("config", "options"):
+        assert data[section]["step"]["api_psk"]["menu_options"]["api_psk_fallback"]
+
+
+@pytest.mark.asyncio
+async def test_websocket_probe_failure_is_debug_only(caplog):
+    """Detection on a box without WebSocket must not log an error."""
+    import logging
+
+    from custom_components.enpal_webparser.config_flow import detect_websocket_support
+
+    with caplog.at_level(logging.DEBUG):
+        assert await detect_websocket_support(MagicMock(), "http://127.0.0.1:1") is False
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]

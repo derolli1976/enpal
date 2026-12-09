@@ -41,7 +41,8 @@
         "description": "Die Enpal API (Beta) braucht einen gemeinsamen Schlüssel (PSK), den die Enpal Box erzeugt. Die Schnittstelle setzt eine Box-Firmware voraus, die sie bereits anbietet.\n\nWie soll der Schlüssel für {host} eingerichtet werden?",
         "menu_options": {
           "api_psk_enrol": "Neuen Schlüssel von der Enpal Box holen",
-          "api_psk_manual": "Vorhandenen Schlüssel eingeben (z. B. aus evcc)"
+          "api_psk_manual": "Vorhandenen Schlüssel eingeben (z. B. aus evcc)",
+          "api_psk_fallback": "Vorerst ohne Enpal API weitermachen (WebSocket oder HTML, die Umstellung wird später unter Reparaturen angeboten)"
         }
       },
       "api_psk_enrol": {
@@ -117,7 +118,8 @@
         "description": "Die Enpal API (Beta) braucht einen gemeinsamen Schlüssel (PSK), den die Enpal Box erzeugt. Die Schnittstelle setzt eine Box-Firmware voraus, die sie bereits anbietet.\n\nWie soll der Schlüssel für {host} eingerichtet werden?",
         "menu_options": {
           "api_psk_enrol": "Neuen Schlüssel von der Enpal Box holen",
-          "api_psk_manual": "Vorhandenen Schlüssel eingeben (z. B. aus evcc)"
+          "api_psk_manual": "Vorhandenen Schlüssel eingeben (z. B. aus evcc)",
+          "api_psk_fallback": "Vorerst ohne Enpal API weitermachen (WebSocket oder HTML, die Umstellung wird später unter Reparaturen angeboten)"
         }
       },
       "api_psk_enrol": {
@@ -214,6 +216,61 @@
           "entry_not_found": "Der Integrations-Eintrag wurde nicht mehr gefunden."
         }
       }
+    },
+    "enpal_api_available": {
+      "title": "Enpal API verfügbar (Firmware {firmware_version})",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Auf die Enpal API umstellen",
+            "description": "Deine Enpal Box hat die Firmware {firmware_version} und bietet die Enpal API (Beta) an. Das ist die offizielle lokale Schnittstelle von Enpal: Die Box schickt neue Werte von sich aus über eine verschlüsselte Verbindung, die Webseite wird nicht mehr ausgelesen.\n\nEntity-IDs, Historie, Statistiken und das Energy Dashboard bleiben erhalten.\n\nFür die Umstellung brauchst du einen Schlüssel (PSK) der Box. Nutzt schon ein anderes Programm (z. B. evcc, ioBroker) die Enpal API, gib im nächsten Schritt dessen Schlüssel ein. Ein neuer Schlüssel von der Box macht den bisherigen ungültig.\n\nBestätige, um den Schlüssel einzurichten und die Datenquelle umzustellen. Willst du bei der bisherigen Datenquelle bleiben, ignoriere diese Meldung."
+          },
+          "api_psk": {
+            "title": "Enpal API: Schlüssel einrichten",
+            "description": "Die Enpal API (Beta) braucht einen gemeinsamen Schlüssel (PSK), den die Enpal Box erzeugt. Die Schnittstelle setzt eine Box-Firmware voraus, die sie bereits anbietet.\n\nWie soll der Schlüssel für {host} eingerichtet werden?",
+            "menu_options": {
+              "api_psk_enrol": "Neuen Schlüssel von der Enpal Box holen",
+              "api_psk_manual": "Vorhandenen Schlüssel eingeben (z. B. aus evcc)"
+            }
+          },
+          "api_psk_enrol": {
+            "title": "Einrichtungsfenster der Enpal Box öffnen",
+            "description": "Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus:\n\n1. Enpal Box über die eingebaute Sicherung ausschalten.\n2. 5 bis 10 Minuten ausgeschaltet lassen.\n3. Wieder einschalten und warten, bis sie hochgefahren ist.\n4. Innerhalb von 10 Minuten hier fortfahren.\n\nBestätige, um zu prüfen, ob das Einrichtungsfenster von {host} offen ist."
+          },
+          "api_psk_enrol_confirm": {
+            "title": "Neuen Schlüssel anfordern",
+            "description": "Das Einrichtungsfenster ist noch {remaining} (min:s) offen.\n\n⚠️ Dabei entsteht ein NEUER Schlüssel, der bisherige wird ungültig. Andere Programme, die die Enpal API nutzen (z. B. evcc, ioBroker), brauchen danach den neuen Schlüssel.\n\nNach dem Bestätigen wird der Schlüssel angefordert."
+          },
+          "api_psk_manual": {
+            "title": "Vorhandenen Schlüssel eingeben",
+            "description": "Gib den Schlüssel ein, den ein anderes Programm (z. B. evcc) bereits für {host} nutzt: 64 Hex-Zeichen.",
+            "data": {
+              "api_psk": "Pre-Shared Key (64 Hex-Zeichen)"
+            }
+          },
+          "api_psk_show": {
+            "title": "Neuer Schlüssel gespeichert",
+            "description": "Der neue Schlüssel ist gespeichert. Kopiere ihn jetzt, falls andere Programme (z. B. evcc, ioBroker) die Enpal API nutzen, sie brauchen ab sofort diesen Schlüssel. Er wird nicht noch einmal angezeigt.\n\n`{psk}`"
+          }
+        },
+        "error": {
+          "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist geschlossen. Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",
+          "cannot_connect": "Die Enpal Box ist nicht erreichbar.",
+          "api_not_supported": "Die Enpal Box bietet die Enpal API nicht an. Dafür ist eine neuere Firmware nötig.",
+          "psk_not_configured": "Auf der Enpal Box ist noch kein Schlüssel eingerichtet. Hole einen neuen Schlüssel von der Box.",
+          "psk_auth_failed": "Die Enpal Box hat den Schlüssel abgelehnt. Prüfe den Schlüssel oder hole einen neuen.",
+          "api_protocol_error": "Unerwartete Antwort der Enpal API. Details stehen im Log.",
+          "invalid_psk_format": "Der Schlüssel muss aus genau 64 Hex-Zeichen (0-9, a-f) bestehen.",
+          "session_limit": "Die Enpal Box bedient bereits die maximale Anzahl an Verbindungen. Beende andere Programme, die die Enpal API nutzen (z. B. evcc oder ioBroker), oder versuche es später erneut."
+        },
+        "abort": {
+          "entry_not_found": "Der Integrations-Eintrag wurde nicht mehr gefunden."
+        }
+      }
+    },
+    "legacy_wallbox_addon": {
+      "title": "Altes Wallbox Add-on wird nicht mehr gebraucht",
+      "description": "Die Integration nutzt die Enpal API und steuert die Wallbox direkt darüber. Das alte Wallbox Add-on (die \"App\") wird nicht mehr unterstützt und nicht mehr gebraucht, außerdem könnte es eigene Befehle senden.\n\nBitte deinstalliere das Add-on. Die Meldung verschwindet, sobald es nicht mehr antwortet."
     }
   },
   "selector": {
@@ -237,11 +294,11 @@
     },
     "data_source": {
       "options": {
-        "auto": "Automatisch erkennen (empfohlen)",
-        "websocket": "WebSocket (Echtzeit)",
-        "html": "HTML-Abfrage (Legacy)",
-        "influxdb": "InfluxDB (Experten, Token erforderlich)",
-        "enpal_api": "Enpal API (Beta)"
+        "auto": "Automatisch erkennen (empfohlen, Enpal API zuerst)",
+        "enpal_api": "Enpal API (offiziell, Beta)",
+        "websocket": "WebSocket (inoffiziell, Echtzeit)",
+        "influxdb": "InfluxDB (inoffiziell, Experten, Token erforderlich)",
+        "html": "HTML-Abfrage (Legacy)"
       }
     },
     "wallbox_source": {
