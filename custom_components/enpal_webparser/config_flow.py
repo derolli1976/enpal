@@ -67,10 +67,11 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-# Data source choices of the setup and options forms. "auto" never picks the
-# Enpal API while it is in beta. Labels come from the "selector" section of
-# the translations, so they follow the language of the user.
-DATA_SOURCES = ["auto", "websocket", "html", "influxdb", DATA_SOURCE_ENPAL_API]
+# Data source choices of the setup and options forms: the official Enpal API
+# first, then the unofficial and legacy ones. "auto" tries them in the same
+# order (see resolve_auto_data_source). Labels come from the "selector"
+# section of the translations, so they follow the language of the user.
+DATA_SOURCES = ["auto", DATA_SOURCE_ENPAL_API, "websocket", "influxdb", "html"]
 
 # Data sources whose wallbox control does not need the legacy add-on.
 NATIVE_WALLBOX_DATA_SOURCES = ("websocket", "influxdb", DATA_SOURCE_ENPAL_API)
@@ -170,6 +171,32 @@ async def detect_box_interfaces(hass, url: str) -> tuple[bool, bool]:
     return False, True
 
 
+async def resolve_auto_data_source(hass, url: str) -> str:
+    """Data source for "auto": the Enpal API first, then WebSocket, then HTML.
+
+    The Enpal API counts as available when its status endpoint answers; the
+    PSK is set up in the steps that follow.
+    """
+    from .api.enpal_api_client import psk_status
+
+    try:
+        await psk_status(async_get_clientsession(hass), host_from_url(url), timeout=10)
+    except (EnpalApiError, ValueError) as err:
+        _LOGGER.debug("[Enpal] Auto-detect: Enpal API not available: %s", err)
+    else:
+        _LOGGER.info("[Enpal] Auto-detected data source: %s", DATA_SOURCE_ENPAL_API)
+        return DATA_SOURCE_ENPAL_API
+    return await resolve_fallback_data_source(hass, url)
+
+
+async def resolve_fallback_data_source(hass, url: str) -> str:
+    """Data source without the Enpal API: WebSocket, else HTML."""
+    base_url = url.replace("/deviceMessages", "")
+    data_source = "websocket" if await detect_websocket_support(hass, base_url) else "html"
+    _LOGGER.info("[Enpal] Auto-detected data source: %s", data_source)
+    return data_source
+
+
 async def validate_enpal_url(hass, url: str) -> bool:
     """Whether a box answers at the URL (deviceMessages page or Enpal API)."""
     device_messages, enpal_api = await detect_box_interfaces(hass, url)
@@ -266,7 +293,7 @@ async def detect_websocket_support(hass, base_url: str) -> bool:
         from .api import EnpalWebSocketClient
         
         _LOGGER.info("[Enpal] Testing WebSocket support for %s", base_url)
-        client = EnpalWebSocketClient(base_url, groups=["Battery"])
+        client = EnpalWebSocketClient(base_url, groups=["Battery"], probe=True)
         
         try:
             connected = await client.connect()
@@ -381,6 +408,20 @@ def get_wallbox_addon_warning(hass, config: dict[str, Any]) -> str:
         return ""
 
     language = hass.config.language or "en"
+    if config.get("data_source") == DATA_SOURCE_ENPAL_API:
+        # The add-on has no use at all with the Enpal API.
+        if language == "de":
+            return (
+                "ℹ️ Hinweis: Mit der Enpal API steuert die Integration die Wallbox "
+                "direkt. Das alte Wallbox Add-on (die \"App\") wird nicht mehr "
+                "unterstützt und nicht mehr gebraucht. Falls es installiert ist, "
+                "deinstalliere es bitte."
+            )
+        return (
+            "ℹ️ Note: With the Enpal API the integration controls the wallbox "
+            "directly. The legacy wallbox add-on (the \"App\") is no longer "
+            "supported or needed. If it is installed, please uninstall it."
+        )
     if language == "de":
         return (
             "ℹ️ Hinweis: Mit dieser Datenquelle steuert die Integration die Wallbox "
@@ -508,11 +549,8 @@ async def process_user_input(hass, user_input: dict[str, Any]) -> tuple[dict[str
     data_source = user_input.get("data_source", "auto")
     
     if data_source == "auto":
-        # Auto-detect: Try WebSocket first, fall back to HTML
-        base_url = url_checked.replace("/deviceMessages", "")
-        websocket_available = await detect_websocket_support(hass, base_url)
-        data_source = "websocket" if websocket_available else "html"
-        _LOGGER.info("[Enpal] Auto-detected data source: %s", data_source)
+        # The Enpal API first; its PSK steps follow in the options flow.
+        data_source = await resolve_auto_data_source(hass, url_checked)
     elif data_source == "websocket":
         # Validate WebSocket is actually available
         base_url = url_checked.replace("/deviceMessages", "")
@@ -648,6 +686,14 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
     async def _async_api_psk_shown(self):
         self._reload_on_remove = None
         return self._finish_reauth(self._get_reauth_entry())
+
+    async def _async_api_psk_fallback(self):
+        """Set up without the Enpal API; the repairs issue offers it later."""
+        options = dict(self._pending_options or {})
+        options["data_source"] = await resolve_fallback_data_source(self.hass, self._url)
+        return self.async_create_entry(
+            title="Enpal Box", data={"use_options_flow": True}, options=options
+        )
 
     @callback
     def async_remove(self) -> None:
@@ -793,8 +839,8 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             "timeout": DEFAULT_TIMEOUT,
             "groups": DEFAULT_GROUPS,
             "use_wallbox": DEFAULT_USE_WALLBOX,
-            # "auto" never picks the Enpal API (beta); preselect it when it is
-            # the only interface the box offers.
+            # "auto" tries the Enpal API first; preselect the API itself when
+            # it is the only interface the box offers.
             "data_source": DATA_SOURCE_ENPAL_API if getattr(self, "_api_only", False) else "auto",
             "influx_token": "",
             "influx_org": "enpal",
@@ -813,12 +859,13 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             # Resolve data_source first so we know which wallbox validation to use
             data_source = user_input.get("data_source", "auto")
             
-            if data_source == "auto":
-                base_url = self._url.replace("/deviceMessages", "")
-                websocket_available = await detect_websocket_support(self.hass, base_url)
-                data_source = "websocket" if websocket_available else "html"
-                _LOGGER.info("[Enpal] Auto-detected data source: %s", data_source)
-            elif data_source == "websocket":
+            auto = data_source == "auto"
+            if auto:
+                data_source = await resolve_auto_data_source(self.hass, self._url)
+                # Lets the PSK menu offer to go on without the Enpal API.
+                self._api_auto_selected = data_source == DATA_SOURCE_ENPAL_API
+
+            if data_source == "websocket" and not auto:
                 base_url = self._url.replace("/deviceMessages", "")
                 if not await detect_websocket_support(self.hass, base_url):
                     _LOGGER.warning("[Enpal] WebSocket selected but not available, falling back to HTML")
@@ -901,6 +948,12 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
     async def _async_api_psk_shown(self):
         return self.async_create_entry(title="", data=self._pending_options)
 
+    async def _async_api_psk_fallback(self):
+        """Keep going without the Enpal API; the repairs issue offers it later."""
+        options = dict(self._pending_options)
+        options["data_source"] = await resolve_fallback_data_source(self.hass, options["url"])
+        return self.async_create_entry(title="", data=options)
+
     async def async_step_api_psk_renew(self, user_input=None):
         """Let the box generate a new PSK (all other clients are locked out)."""
         errors: dict[str, str] = {}
@@ -943,6 +996,7 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
                     action = user_input.get("api_psk_action", "keep")
                     self._pending_options = result
                     self._api_host = host_from_url(result["url"])
+                    self._api_auto_selected = user_input.get("data_source") == "auto"
                     if action == "renew" and has_psk:
                         return await self.async_step_api_psk_renew()
                     if action == "setup" or not has_psk:

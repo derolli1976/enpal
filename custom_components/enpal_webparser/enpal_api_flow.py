@@ -11,7 +11,9 @@
 #     api_psk_enrol_confirm   remaining window time, then request the key
 #     api_psk_manual          enter an existing key (e.g. from evcc)
 #     api_psk_show            show a new key once (options/reauth)
-#   The flow that mixes this in implements ``_async_api_psk_done``.
+#     api_psk_fallback        go on without the Enpal API (only after "auto")
+#   The flow that mixes this in implements ``_async_api_psk_done`` (and
+#   ``_async_api_psk_fallback`` if it sets ``_api_auto_selected``).
 #
 #   The PSK is never logged.
 #
@@ -82,6 +84,7 @@ class EnpalApiPskFlowMixin:
     _api_host: Optional[str] = None
     _api_window: int = 0
     _api_shown_psk: Optional[str] = None
+    _api_auto_selected: bool = False
 
     async def _async_api_psk_done(self, psk_hex: str, new_key: bool):
         """Store the key and finish the flow (implemented by the flow)."""
@@ -91,12 +94,24 @@ class EnpalApiPskFlowMixin:
         """Finish after the new key has been shown (options/reauth)."""
         raise NotImplementedError
 
+    async def _async_api_psk_fallback(self):
+        """Continue without the Enpal API (only offered after "auto")."""
+        raise NotImplementedError
+
     async def async_step_api_psk(self, user_input=None):
+        menu = ["api_psk_enrol", "api_psk_manual"]
+        if self._api_auto_selected:
+            # "auto" chose the Enpal API; without a key at hand the user can
+            # go on with the previous data sources and switch later.
+            menu.append("api_psk_fallback")
         return self.async_show_menu(
             step_id="api_psk",
-            menu_options=["api_psk_enrol", "api_psk_manual"],
+            menu_options=menu,
             description_placeholders={"host": self._api_host or ""},
         )
+
+    async def async_step_api_psk_fallback(self, user_input=None):
+        return await self._async_api_psk_fallback()
 
     async def async_step_api_psk_enrol(self, user_input: Optional[Dict[str, Any]] = None):
         errors: Dict[str, str] = {}

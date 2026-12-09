@@ -33,6 +33,7 @@ from .const import (
     DOMAIN,
 )
 from .devices import async_setup_devices
+from .enpal_api_offer import async_start_enpal_api_check
 from .sensor import async_prepare_coordinator
 from .utils import excluded_groups_from_options
 from .wallbox_api import EnpalApiWallboxClient, WallboxApiClient
@@ -188,6 +189,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     # Reload integration when options change (e.g. wallbox enabled/disabled)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+
+    # Suggest the Enpal API once the box firmware offers it.
+    async_start_enpal_api_check(hass, entry)
 
     _LOGGER.info("[Enpal] async_setup_entry completed successfully for entry_id: %s", entry.entry_id)
     return True
