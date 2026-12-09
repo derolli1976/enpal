@@ -1,40 +1,17 @@
-# 3.4.0b2 - Beta: Enpal API als neue Datenquelle
+# 3.4.0b2 - Beta: Enpal API an die überarbeitete Schnittstelle angepasst
 
-Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als zusätzliche Datenquelle **"Enpal API (Beta)"**. WebSocket-, HTML- und InfluxDB-Modus bleiben unverändert und funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1.
+Enpal hat die Beschreibung der lokalen Schnittstelle überarbeitet. Diese Beta passt die Datenquelle **"Enpal API (Beta)"** daran an. Alles Grundlegende zur neuen Datenquelle (Voraussetzungen, Schlüssel einrichten, Erneuern) steht in den [Release Notes 3.4.0b1](RELEASE_NOTES_3.4.0b1.md).
 
-> ⚠️ **Voraussetzung:** Die Enpal Box braucht eine Firmware, die die Schnittstelle bereits anbietet. Auf älterer Firmware meldet der Assistent, dass die Schnittstelle nicht verfügbar ist. Bitte die neue Datenquelle nur testen, wenn deine Box die passende Firmware hat.
+> ⚠️ **Voraussetzung:** Die Enpal Box braucht weiterhin eine Firmware, die die Schnittstelle anbietet. WebSocket-, HTML- und InfluxDB-Modus sind von dieser Beta nicht betroffen.
 
 ---
 
-## ✨ Neu: Datenquelle "Enpal API (Beta)"
+## 🔑 Schlüssel (PSK)
 
-- **Push statt Abfrage:** Die Box schickt neue Messwerte von sich aus, etwa alle 5 Sekunden. Die Webseite `/deviceMessages` wird dafür nicht mehr ausgelesen.
-- **Verschlüsselt:** Die Verbindung ist verschlüsselt und mit einem Schlüssel (PSK) geschützt, den die Box erzeugt.
-- **Gleiche Entity-IDs:** Werte landen in denselben Entitäten wie im WebSocket-Modus (Firmware 8.51). Historie, Statistiken, Energy Dashboard und Automationen bleiben erhalten. Das ist per Test gegen die vorhandenen Mitschnitte abgesichert (Entity-ID, Einheit, Geräteklasse und State-Class).
-- **Alle Werte:** Die Schnittstelle liefert alle Werte der Box, auch die, die auf der Weboberfläche hinter "Show unsupported/internal values" liegen.
-- **Keine Ersatzwerte:** Wird ein Wert an der Box nicht mehr verfügbar, meldet die Box das, und die Entität wird `unavailable`. Das gilt auch für Werte, die die Box als nicht unterstützt oder nicht zutreffend meldet. Es wird keine 0 geschrieben, damit entstehen keine Phantom-Spitzen im Energy Dashboard.
-- **Wallbox:** Start, Stopp und Lademodus laufen über dieselbe Verbindung. Lehnt die Box einen Befehl ab, erscheint eine Fehlermeldung in der Oberfläche. Kommt eine angenommene Änderung nicht innerhalb von 60 Sekunden im Datenstrom an, steht eine Warnung im Log. Schalter, Auswahl, Buttons und Status-Sensoren behalten ihre IDs.
-- **Neue und weggefallene Messwerte:** Beim Start vergleicht die Integration die Liste der angebotenen Werte mit dem letzten Start und schreibt Änderungen ins Log (Info-Level).
-
-## 🔑 Schlüssel (PSK) einrichten
-
-Im Setup oder in den Optionen die Datenquelle "Enpal API (Beta)" wählen. Danach:
-
-1. **Neuen Schlüssel von der Box holen:** Enpal Box über die eingebaute Sicherung 5 bis 10 Minuten ausschalten, wieder einschalten und innerhalb von 10 Minuten im Assistenten fortfahren. Der Assistent zeigt an, wie lange das Einrichtungsfenster noch offen ist.
-2. **Oder vorhandenen Schlüssel eingeben**, z. B. aus evcc oder ioBroker (64 Hex-Zeichen).
-
-Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
-
-> ⚠️ Es gibt nur **einen** Schlüssel für alle Programme. Ein neu angeforderter oder erneuerter Schlüssel macht den bisherigen ungültig, andere Programme (evcc, ioBroker, …) brauchen dann den neuen. Die Integration zeigt einen neuen Schlüssel deshalb **einmal** an. Er wird sofort gespeichert und erscheint nie im Log oder in der Diagnose.
-
-**Schlüssel abgelehnt:** Die Box meldet einen falschen Schlüssel ausdrücklich. Lehnt sie ihn mehrfach hintereinander ab, meldet Home Assistant "Neu-Authentifizierung erforderlich" und führt durch die Einrichtung. Die Entitäten werden nicht stillschweigend `unavailable`. Netzwerkprobleme oder ein Neustart der Box lösen keine Neu-Authentifizierung aus, die Integration verbindet sich dann einfach neu. Bei Firmware mit der ersten Fassung der Schnittstelle schließt die Integration aus dem Verbindungsabbruch auf einen falschen Schlüssel.
-
-**Kein Schlüssel oder Firmware zu alt:** Die Integration unterscheidet beide Fälle und zeigt die passende Meldung.
-
-**Schlüssel erneuern:** In den Optionen unter "Schlüssel der Enpal API" → "PSK erneuern". Nach einer ausdrücklichen Bestätigung erzeugt die Box einen neuen Schlüssel und trennt alle Verbindungen. Die Integration speichert ihn sofort und verbindet sich neu. Eine automatische Erneuerung gibt es nicht.
-
-- Bis sich ein Programm mit dem neuen Schlüssel verbunden hat, bleibt der bisherige gültig (höchstens 24 Stunden). Geht die Antwort der Box unterwegs verloren, ist die Integration also nicht ausgesperrt. Da sie sich sofort mit dem neuen Schlüssel verbindet, gilt der alte in der Praxis direkt danach nicht mehr.
-- Kann die Box keinen neuen Schlüssel erzeugen, zeigt der Assistent ihre Meldung an. Der bisherige Schlüssel bleibt gültig.
+- **Abgelehnter Schlüssel wird eindeutig erkannt:** Die Box meldet einen falschen Schlüssel jetzt ausdrücklich. Nur dann fordert Home Assistant zur Neu-Authentifizierung auf. Netzwerkprobleme oder ein Neustart der Box lösen keine Neu-Authentifizierung mehr aus, die Integration verbindet sich einfach neu. Bei Firmware mit der ersten Fassung der Schnittstelle schließt die Integration wie bisher aus dem Verbindungsabbruch auf einen falschen Schlüssel.
+- **Erneuern ohne Aussperren:** Nach dem Erneuern bleibt der bisherige Schlüssel gültig, bis sich ein Programm mit dem neuen verbunden hat (höchstens 24 Stunden). Geht die Antwort der Box unterwegs verloren, ist die Integration nicht ausgesperrt. Da sie sich sofort mit dem neuen Schlüssel verbindet, gilt der alte in der Praxis direkt danach nicht mehr. Für andere Programme (evcc, ioBroker, …) ändert sich also nichts: Sie brauchen den neuen Schlüssel.
+- **Fehler beim Erneuern:** Kann die Box keinen neuen Schlüssel erzeugen, zeigt der Assistent ihre Meldung an. Der bisherige Schlüssel bleibt gültig.
+- **"Kein Schlüssel eingerichtet" oder "Firmware zu alt":** Die Integration unterscheidet beide Fälle jetzt sicher und zeigt die passende Meldung.
 
 ## 🔌 Verbindung
 
@@ -68,8 +45,7 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 
 - Keine Änderungen an Entity-IDs
 - WebSocket-, HTML- und InfluxDB-Modus unverändert; "Auto-detect" wählt die Enpal API nicht aus
-- Neue Abhängigkeit: `noiseprotocol==0.3.1` (wird von Home Assistant automatisch installiert)
-- Enthält alle Änderungen aus 3.3.0
+- Enthält alle Änderungen aus 3.4.0b1
 
 ## ❤️ Unterstützung
 
