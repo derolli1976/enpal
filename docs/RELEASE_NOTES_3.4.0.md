@@ -2,7 +2,7 @@
 
 Mit 3.4.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware in der nächsten Zeit nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
 
-Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b3 zusammen.
+Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b4 zusammen.
 
 ---
 
