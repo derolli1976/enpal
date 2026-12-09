@@ -391,17 +391,149 @@ async def test_missing_value_becomes_unavailable_not_zero():
         pushed.append(result)
 
     async with _box_and_client() as (box, client):
+        client.missing_grace = 0.3
         client.set_data_callback(_callback)
         await client.connect()
         pushed.clear()
         await box.push([make_value("Energy.Grid.Import.Lifetime", None, device_type="inverter",
                                    status="missing")])
+        # After the grace period it shows as unavailable, never as 0.
         assert await _wait_for(lambda: pushed)
         sensor = {make_id(s["name"]): s for s in pushed[-1]["sensors"]}[
             "inverter_energy_grid_import_lifetime"]
         assert sensor["available"] is False
         assert sensor["value"] is None
         assert client.status_counts()["missing"] == 2
+
+
+def _grid_import(client):
+    return {make_id(s["name"]): s for s in client.sensors()}["inverter_energy_grid_import_lifetime"]
+
+
+@pytest.mark.asyncio
+async def test_briefly_missing_value_keeps_the_last_value():
+    # The box drops Energy.Grid.Import.Lifetime for a few seconds now and
+    # then (rate-of-change check); the entity must not flicker.
+    async with _box_and_client() as (box, client):
+        client.missing_grace = 1.0
+        await client.connect()
+        await box.push([make_value("Energy.Grid.Import.Lifetime", None, device_type="inverter",
+                                   status="missing")])
+        await asyncio.sleep(0.3)
+        held = _grid_import(client)
+        assert held["available"] is not False and held["value"] == 4711.5
+
+        await box.push([make_value("Energy.Grid.Import.Lifetime", 4711.6, "kWh", "inverter")])
+        assert await _wait_for(lambda: _grid_import(client)["value"] == 4711.6)
+        # The hold ended with the valid value: no late "unavailable".
+        await asyncio.sleep(1.2)
+        assert _grid_import(client)["available"] is not False
+        assert _grid_import(client)["value"] == 4711.6
+
+
+@pytest.mark.asyncio
+async def test_missing_value_repeated_within_grace_expires_once():
+    async with _box_and_client() as (box, client):
+        client.missing_grace = 0.5
+        await client.connect()
+        for _ in range(3):  # the box keeps reporting it as missing
+            await box.push([make_value("Energy.Grid.Import.Lifetime", None,
+                                       device_type="inverter", status="missing")])
+            await asyncio.sleep(0.1)
+        assert _grid_import(client)["value"] == 4711.5
+        assert await _wait_for(lambda: _grid_import(client)["available"] is False, timeout=2)
+        assert _grid_import(client)["value"] is None
+
+
+def _counters(consumption_status="unsupported", battery=True):
+    values = [
+        make_value("Energy.Production.Total.Lifetime", 41772.95, "kWh", "inverter"),
+        make_value("Energy.Grid.Import.Lifetime", 19305.27, "kWh", "inverter"),
+        make_value("Energy.Grid.Export.Lifetime", 22264.76, "kWh", "inverter"),
+        make_value("Power.DC.Total", 0, "W", "inverter"),
+    ]
+    if battery:
+        values += [make_value("Energy.Battery.Discharge.Lifetime", 8270.81, "kWh", "battery"),
+                   make_value("Energy.Battery.Charge.Lifetime", 8471.7, "kWh", "battery")]
+    if consumption_status == "available":
+        values.append(make_value("Energy.Consumption.Total.Lifetime", 38612.66, "kWh", "site"))
+    elif consumption_status:
+        values.append(make_value("Energy.Consumption.Total.Lifetime", None, device_type="inverter",
+                                 status=consumption_status))
+    return values
+
+
+def _consumption(client):
+    return {make_id(s["name"]): s for s in client.sensors()}.get(
+        "site_data_energy_consumption_total_lifetime")
+
+
+@pytest.mark.asyncio
+async def test_total_consumption_is_calculated_when_unsupported():
+    # Values of the live box (Huawei): the web page shows 38612.66 kWh.
+    async with _box_and_client(values=_counters()) as (box, client):
+        await client.connect()
+        sensor = _consumption(client)
+        assert sensor is not None and sensor["available"] is not False
+        assert sensor["value"] == 38612.57
+        assert sensor["unit"] == "kWh" and sensor["device_class"] == "energy"
+
+        await box.push([make_value("Energy.Grid.Import.Lifetime", 19306.27, "kWh", "inverter")])
+        assert await _wait_for(lambda: _consumption(client)["value"] == 38613.57)
+
+
+@pytest.mark.asyncio
+async def test_calculated_consumption_never_goes_down():
+    # Export arrives before the matching production: the sum dips briefly,
+    # which a total_increasing sensor would read as a meter reset.
+    async with _box_and_client(values=_counters()) as (box, client):
+        await client.connect()
+        await box.push([make_value("Energy.Grid.Export.Lifetime", 22265.76, "kWh", "inverter")])
+        await asyncio.sleep(0.2)
+        assert _consumption(client)["value"] == 38612.57
+        await box.push([make_value("Energy.Production.Total.Lifetime", 41775.95, "kWh", "inverter")])
+        assert await _wait_for(lambda: _consumption(client)["value"] == 38614.57)
+
+
+@pytest.mark.asyncio
+async def test_box_value_for_total_consumption_wins():
+    async with _box_and_client(values=_counters("available")) as (box, client):
+        await client.connect()
+        assert _consumption(client)["value"] == 38612.66
+
+
+@pytest.mark.asyncio
+async def test_calculated_consumption_without_battery():
+    async with _box_and_client(values=_counters(battery=False)) as (box, client):
+        await client.connect()
+        assert _consumption(client)["value"] == round(41772.95 + 19305.27 - 22264.76, 2)
+
+
+@pytest.mark.asyncio
+async def test_calculated_consumption_unavailable_when_a_term_stays_missing():
+    async with _box_and_client(values=_counters()) as (box, client):
+        client.missing_grace = 0.3
+        await client.connect()
+        await box.push([make_value("Energy.Grid.Import.Lifetime", None, device_type="inverter",
+                                   status="missing")])
+        await asyncio.sleep(0.1)
+        assert _consumption(client)["available"] is not False  # held during the grace
+        assert await _wait_for(lambda: _consumption(client)["available"] is False, timeout=2)
+        await box.push([make_value("Energy.Grid.Import.Lifetime", 19305.3, "kWh", "inverter")])
+        assert await _wait_for(lambda: _consumption(client)["available"] is not False)
+        assert _consumption(client)["value"] == 38612.6
+
+
+@pytest.mark.asyncio
+async def test_close_cancels_pending_missing_holds():
+    async with _box_and_client() as (box, client):
+        client.missing_grace = 30
+        await client.connect()
+        await box.push([make_value("Energy.Grid.Import.Lifetime", None, device_type="inverter",
+                                   status="missing")])
+        assert await _wait_for(lambda: client._missing_timers)  # noqa: SLF001
+        await client.close()
+        assert not client._missing_timers  # noqa: SLF001
 
 
 @pytest.mark.asyncio

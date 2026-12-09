@@ -13,6 +13,8 @@ Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b3 zusammen.
 - Du bekommst alle Werte der Box, auch die, die auf der Weboberfläche ausgeblendet sind.
 - Entity-IDs, Historie, Statistiken und Energy Dashboard bleiben erhalten.
 - Die Wallbox (Start, Stopp, Lademodus) läuft über dieselbe Verbindung. Das alte Wallbox Add-on brauchst du dann nicht mehr. Läuft es noch, erinnert dich ein Hinweis unter Reparaturen ans Deinstallieren.
+- Meldet die Box einen Wert kurz als fehlend, behält die Integration bis zu 60 Sekunden den letzten Wert. So flackert z. B. der Zähler für den Netzbezug nicht, den manche Boxen bei höherem Bezug immer wieder kurz verwerfen.
+- Liefert die Box den Gesamtverbrauch nicht (Anlagen mit Huawei-Wechselrichter), berechnet die Integration ihn wie die Weboberfläche der Box: Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung. Der Zähler sinkt dabei nie, damit das Energy Dashboard keine Sprünge zeigt.
 
 In der Auswahl der Datenquelle ist die Enpal API noch als Beta gekennzeichnet, bis sie auf mehr Boxen im Einsatz ist.
 
@@ -22,7 +24,7 @@ Sobald deine Box die Enpal API anbietet, erscheint unter **Einstellungen → Rep
 
 Für die Umstellung braucht die Integration einen Schlüssel (PSK) der Box. Der Assistent bietet zwei Wege an:
 
-1. **Neuen Schlüssel holen:** Enpal Box über ihre Sicherung 5 bis 10 Minuten ausschalten, wieder einschalten und innerhalb von 10 Minuten im Assistenten weitermachen.
+1. **Neuen Schlüssel holen:** Enpal Box über ihre Sicherung 5 bis 10 Minuten ausschalten, wieder einschalten und innerhalb von 10 Minuten im Assistenten weitermachen. Ist die Box noch nicht ganz hochgefahren, wartet der Assistent bis zu 1,5 Minuten auf sie.
 2. **Vorhandenen Schlüssel eingeben**, wenn z. B. evcc oder ioBroker die Enpal API schon nutzt.
 
 > ⚠️ Es gibt nur **einen** Schlüssel für alle Programme. Ein neuer Schlüssel macht den bisherigen ungültig. evcc, ioBroker und Co. brauchen dann ebenfalls den neuen. Die Integration zeigt ihn dir einmal an, notiere ihn dir.
