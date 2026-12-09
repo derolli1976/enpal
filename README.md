@@ -20,9 +20,9 @@ Eine Home Assistant Custom Integration zur lokalen Überwachung von Enpal Solara
 
 ---
 
-## 🧪 Beta 3.4.0b2: Enpal API
+## 🧪 Beta 3.4.0b3: Enpal API
 
-Die Beta unterstützt als zusätzliche Datenquelle die neue offizielle lokale Schnittstelle von Enpal ("Enpal API (Beta)"). Sie braucht eine Firmware der Enpal Box, die diese Schnittstelle bereits anbietet. Die bisherigen Datenquellen bleiben unverändert. Details im Abschnitt [Enpal API (Beta)](#enpal-api-beta) und in den [Release Notes zu 3.4.0b2](docs/RELEASE_NOTES_3.4.0b2.md).
+Die Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal ("Enpal API"). Sie braucht eine Firmware der Enpal Box, die diese Schnittstelle bereits anbietet. "Automatisch erkennen" wählt sie dann zuerst, und bestehende Einträge bekommen unter Reparaturen einen Hinweis zur Umstellung. Die bisherigen Datenquellen bleiben verfügbar. Details im Abschnitt [Enpal API (Beta)](#enpal-api-beta) und in den [Release Notes zu 3.4.0b3](docs/RELEASE_NOTES_3.4.0b3.md).
 
 ## 🆕 Neu in Version 3.3.0
 
@@ -36,7 +36,7 @@ Details in den [Release Notes 3.3.0](docs/RELEASE_NOTES_3.3.0.md).
 
 ### Aus Version 3.2.0
 
-Neue Datenquelle **InfluxDB** (Experten-Option): Die Integration kann die Messwerte direkt aus der Datenbank der Enpal Box lesen, unabhängig von der Weboberfläche. Dafür wird ein Zugriffstoken benötigt, den Enpal auf Anfrage über den Chatbot in der Enpal App mitteilt. Details im Abschnitt [Datenquellen](#-datenquellen-websocket-html-oder-influxdb).
+Neue Datenquelle **InfluxDB** (Experten-Option): Die Integration kann die Messwerte direkt aus der Datenbank der Enpal Box lesen, unabhängig von der Weboberfläche. Dafür wird ein Zugriffstoken benötigt, den Enpal auf Anfrage über den Chatbot in der Enpal App mitteilt. Details im Abschnitt [Datenquellen](#-datenquellen-enpal-api-websocket-html-oder-influxdb).
 
 Außerdem funktioniert der Inverter-System-Status jetzt auch auf **Sungrow-Anlagen**. Sungrow liefert das Status-Bitfeld unter einem anderen Datenpunkt als Huawei, deshalb blieben die Status-Sensoren dort "nicht verfügbar" (Issue #180). Die Erkennung hängt jetzt am Inhalt statt am Datenpunkt-Namen, und die einzelnen Status-Bits werden herstellerspezifisch beschriftet (z. B. `sensor.inverter_system_state_pv_power_generated`).
 
@@ -85,7 +85,7 @@ Details in den [Release Notes 3.0.0](docs/RELEASE_NOTES_3.0.0.md).
 ## ✨ Features
 
 - **Lokale Kommunikation:** Keine Cloud-Anbindung erforderlich, alle Daten werden lokal im Netzwerk abgerufen.
-- **Drei Datenquellen:** WebSocket-Echtzeitmodus (Firmware 8.50 und 8.51), HTML-Polling (Legacy) mit automatischer Erkennung der besten Methode, oder InfluxDB als Experten-Option.
+- **Vier Datenquellen:** die offizielle Enpal API (Beta, neue Firmware), der WebSocket-Echtzeitmodus (Firmware 8.50 und 8.51), HTML-Polling (Legacy) oder InfluxDB als Experten-Option. Auto-detect wählt die beste verfügbare, die Enpal API zuerst.
 - **Eigene Geräte pro Komponente:** Wechselrichter, Batterie, Wallbox, Wärmepumpe und Stromsensor sind eigene Geräte und lassen sich unterschiedlichen Bereichen zuordnen.
 - **Umfangreiche Sensoren:** Über 100 Datenpunkte für PV-Anlage, Batterie, Inverter, Wallbox und Wärmepumpe.
 - **Flexible Sensor-Gruppen:** Wählbare Kategorien (Battery, Inverter, Wallbox, Heatpump, ControlBox und weitere). Abgewählte Gruppen erzeugen deaktivierte Entities, neue Gruppen sind automatisch aktiv.
@@ -169,7 +169,7 @@ Die Integration funktioniert **nur**, wenn die Enpal Box eine lokale Weboberflä
 
 ---
 
-## 🔀 Datenquellen: WebSocket, HTML oder InfluxDB
+## 🔀 Datenquellen: Enpal API, WebSocket, HTML oder InfluxDB
 
 Die Integration kennt drei Wege, um Daten von der Enpal Box zu lesen, dazu als Beta die neue Enpal API. Die Auswahl triffst du im Setup-Assistenten unter **Datenquelle**.
 
@@ -221,11 +221,15 @@ Lehnt die Box den Schlüssel später ab (z. B. weil ein anderes Programm ihn ern
 Die Box erlaubt höchstens 8 gleichzeitige Verbindungen, auch kurze Abfragen von Skripten zählen mit. Ist das Limit erreicht, steht das im Log, und die Integration versucht es später erneut. In den Optionen kann der Schlüssel neu eingerichtet oder erneuert werden.
 
 ### Auswahl der Datenquelle
-- **Auto-detect (empfohlen):** Prüft, ob WebSocket verfügbar ist, und fällt im Zweifel auf HTML-Polling zurück. InfluxDB und die Enpal API werden nie automatisch gewählt.
-- **WebSocket (Echtzeit):** Erzwingt die WebSocket-Verbindung.
+- **Auto-detect (empfohlen):** Prüft zuerst, ob die Box die Enpal API anbietet, und führt dann durch die Einrichtung des Schlüssels. Sonst wird WebSocket gewählt, im Zweifel HTML-Polling. InfluxDB wird nie automatisch gewählt.
+- **Enpal API (offiziell, Beta):** Offizielle lokale Schnittstelle von Enpal. Erfordert eine passende Firmware und einen Schlüssel (siehe oben).
+- **WebSocket (inoffiziell):** Erzwingt die WebSocket-Verbindung.
+- **InfluxDB (inoffiziell, Experte):** Liest direkt aus der Datenbank der Box. Erfordert den Zugriffstoken von Enpal.
 - **HTML-Polling (Legacy):** Erzwingt die bisherige Methode.
-- **InfluxDB (Experte):** Liest direkt aus der Datenbank der Box. Erfordert den Zugriffstoken von Enpal.
-- **Enpal API (Beta):** Offizielle lokale Schnittstelle von Enpal. Erfordert eine passende Firmware und einen Schlüssel (siehe oben).
+
+Bietet die Box die Enpal API an, während eine andere Datenquelle eingestellt ist, erscheint unter **Einstellungen → Reparaturen** der Hinweis "Enpal API verfügbar". Er führt durch die Einrichtung des Schlüssels und stellt die Datenquelle um. Wer bei der bisherigen Datenquelle bleiben will, kann den Hinweis ignorieren. Die Integration prüft das beim Start und danach alle 6 Stunden.
+
+Mit der Enpal API wird das alte Wallbox Add-on (die "App") nicht mehr unterstützt und nicht mehr gebraucht. Antwortet es noch, erscheint unter Reparaturen ein Hinweis, es zu deinstallieren.
 
 ---
 
@@ -296,7 +300,7 @@ Der Setup-Assistent führt durch folgende Schritte:
 - Die Verbindung wird automatisch getestet
 
 #### Schritt 3: Sensoren und Datenquelle konfigurieren
-- **Datenquelle**: Auto-detect, WebSocket, HTML-Polling oder InfluxDB (siehe [Datenquellen](#-datenquellen-websocket-html-oder-influxdb))
+- **Datenquelle**: Auto-detect, Enpal API, WebSocket, InfluxDB oder HTML-Polling (siehe [Datenquellen](#-datenquellen-enpal-api-websocket-html-oder-influxdb))
 - **Aktualisierungsintervall**: Empfohlen 60 Sekunden (Minimum 10 Sekunden). Im WebSocket-Modus steuert dieses Intervall den Vollabgleich im Hintergrund.
 - **Sensor-Gruppen**: Auswahl der gewünschten Kategorien
   - `Battery` - Batterie-Sensoren
@@ -410,8 +414,8 @@ Enpal aktualisiert gelegentlich die Firmware, was zu temporär fehlenden Sensore
 <details>
 <summary><b>Wallbox-Steuerung funktioniert nicht</b></summary>
 
-**Prüfungen im WebSocket-Modus:**
-1. Datenquelle auf WebSocket (oder Auto-detect mit verfügbarem WebSocket)?
+**Prüfungen im Modus Enpal API oder WebSocket:**
+1. Datenquelle auf Enpal API oder WebSocket?
 2. Wallbox-Steuerung in der Integration aktiviert?
 3. Altes Wallbox Add-on bzw. die App gestoppt? Doppelte Steuerung führt zu Konflikten.
 4. Sensor `sensor.wallbox_status` vorhanden und aktualisiert?
