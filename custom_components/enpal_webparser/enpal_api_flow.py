@@ -7,7 +7,9 @@
 #   PSK setup steps for the Enpal API data source, shared by the config flow,
 #   the options flow and the reauth flow:
 #     api_psk                 menu: new key from the box or existing key
-#     api_psk_enrol           how to open the setup window on the box
+#     api_psk_enrol           how to open the setup window on the box; its OK
+#                             waits for the box (progress view)
+#     api_psk_enrol_retry     the window check again, with the wait's error
 #     api_psk_enrol_confirm   remaining window time, then request the key
 #     api_psk_manual          enter an existing key (e.g. from evcc)
 #     api_psk_show            show a new key once (options/reauth)
@@ -94,6 +96,8 @@ class EnpalApiPskFlowMixin:
     _api_window: int = 0
     _api_shown_psk: Optional[str] = None
     _api_auto_selected: bool = False
+    _api_wait_task: Optional["asyncio.Task[Optional[str]]"] = None
+    _api_wait_error: Optional[str] = None
 
     async def _async_api_psk_done(self, psk_hex: str, new_key: bool):
         """Store the key and finish the flow (implemented by the flow)."""
@@ -123,13 +127,40 @@ class EnpalApiPskFlowMixin:
         return await self._async_api_psk_fallback()
 
     async def async_step_api_psk_enrol(self, user_input: Optional[Dict[str, Any]] = None):
-        errors: Dict[str, str] = {}
-        if user_input is not None:
-            error = await self._async_wait_for_enrol_window()
-            if error is None:
-                return await self.async_step_api_psk_enrol_confirm()
-            errors["base"] = error
-        return self._api_psk_enrol_form(errors)
+        """Window check: instructions, then wait for the box with a progress view.
+
+        The OK starts the wait as a progress task; Home Assistant calls this
+        step again (without input) once the task is done.
+        """
+        task = self._api_wait_task
+        if task is None:
+            if user_input is None:
+                return self._api_psk_enrol_form({})
+            task = self._api_wait_task = self.hass.async_create_task(
+                self._async_wait_for_enrol_window()
+            )
+        if not task.done():
+            return self.async_show_progress(
+                step_id="api_psk_enrol",
+                progress_action="api_psk_wait",
+                progress_task=task,
+                description_placeholders={"host": self._api_host or ""},
+            )
+        self._api_wait_task = None
+        try:
+            error = task.result()
+        except Exception:  # noqa: BLE001 - shown as a form error, details in the log
+            _LOGGER.exception("[Enpal API] Window check failed")
+            error = "api_protocol_error"
+        if error is None:
+            return self.async_show_progress_done(next_step_id="api_psk_enrol_confirm")
+        self._api_wait_error = error
+        return self.async_show_progress_done(next_step_id="api_psk_enrol_retry")
+
+    async def async_step_api_psk_enrol_retry(self, user_input: Optional[Dict[str, Any]] = None):
+        """Show the window check again with the error of the last wait."""
+        error, self._api_wait_error = self._api_wait_error, None
+        return self._api_psk_enrol_form({"base": error} if error else {})
 
     async def _async_wait_for_enrol_window(self) -> Optional[str]:
         """Poll the PSK status until the setup window is open.

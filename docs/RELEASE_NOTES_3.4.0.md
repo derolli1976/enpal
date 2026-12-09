@@ -47,7 +47,7 @@ _Wird nach Abschluss der Tests ergänzt._
 
 - Keine Änderungen an Entity-IDs.
 - Bestehende Einträge behalten ihre Datenquelle. WebSocket, HTML und InfluxDB funktionieren weiter. Die Enpal API wird nur angeboten.
-- Mindestversion bleibt Home Assistant 2024.3.0.
+- **Neue Mindestversion: Home Assistant 2024.8.0** (benötigt für die Fortschrittsanzeige beim Abrufen eines neuen Schlüssels).
 
 ## ❤️ Unterstützung
 

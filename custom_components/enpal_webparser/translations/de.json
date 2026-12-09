@@ -69,6 +69,9 @@
         "description": "Die Enpal Box unter {host} lehnt den gespeicherten Schlüssel ab. Das passiert, wenn ein anderes Programm den Schlüssel erneuert hat oder ein neuer Schlüssel eingerichtet wurde. Richte den Schlüssel neu ein, um fortzufahren."
       }
     },
+    "progress": {
+      "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten)."
+    },
     "error": {
       "invalid_format": "Ungültige URL - sie muss mit http:// beginnen und eine gültige IP-Adresse oder Host enthalten.",
       "unreachable": "Die URL konnte nicht erreicht werden - bitte Verbindung und Adresse prüfen.",
@@ -148,6 +151,9 @@
           "confirm": "Ja, Schlüssel erneuern und alle anderen Clients aussperren"
         }
       }
+    },
+    "progress": {
+      "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten)."
     },
     "error": {
       "invalid_format": "Ungültige URL - sie muss mit http:// beginnen und eine gültige IP-Adresse oder Host enthalten.",
@@ -252,6 +258,9 @@
             "title": "Neuer Schlüssel gespeichert",
             "description": "Der neue Schlüssel ist gespeichert. Kopiere ihn jetzt, falls andere Programme (z. B. evcc, ioBroker) die Enpal API nutzen, sie brauchen ab sofort diesen Schlüssel. Er wird nicht noch einmal angezeigt.\n\n`{psk}`"
           }
+        },
+        "progress": {
+          "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten)."
         },
         "error": {
           "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist nicht offen. Ist die Box gerade erst hochgefahren, kurz warten und erneut bestätigen. Sonst die Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",

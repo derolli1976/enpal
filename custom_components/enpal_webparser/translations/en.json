@@ -69,6 +69,9 @@
         "description": "The Enpal Box at {host} rejects the stored key. This happens when another program renewed the key or a new key was set up. Set up the key again to continue."
       }
     },
+    "progress": {
+      "api_psk_wait": "Waiting for the Enpal Box at {host}. After switching on it takes a while until it answers and the setup window is open (up to 1.5 minutes)."
+    },
     "error": {
       "invalid_format": "Invalid URL - it must start with http:// and contain a valid IP address or hostname.",
       "unreachable": "The URL could not be reached - please check the connection and address.",
@@ -148,6 +151,9 @@
           "confirm": "Yes, renew the key and lock out all other clients"
         }
       }
+    },
+    "progress": {
+      "api_psk_wait": "Waiting for the Enpal Box at {host}. After switching on it takes a while until it answers and the setup window is open (up to 1.5 minutes)."
     },
     "error": {
       "invalid_format": "Invalid URL - it must start with http:// and contain a valid IP address or hostname.",
@@ -252,6 +258,9 @@
             "title": "New key stored",
             "description": "The new key has been stored. Copy it now if other programs (e.g. evcc, ioBroker) use the Enpal API, they need this key from now on. It is not shown again.\n\n`{psk}`"
           }
+        },
+        "progress": {
+          "api_psk_wait": "Waiting for the Enpal Box at {host}. After switching on it takes a while until it answers and the setup window is open (up to 1.5 minutes)."
         },
         "error": {
           "enrol_window_closed": "The setup window of the Enpal Box is not open. If the box has just started up, wait a moment and confirm again. Otherwise switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",

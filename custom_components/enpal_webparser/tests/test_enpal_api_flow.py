@@ -49,6 +49,7 @@ TRANSLATIONS = Path(__file__).parent.parent / "translations"
 class _Flow(EnpalApiPskFlowMixin):
     def __init__(self, host):
         self.hass = MagicMock()
+        self.hass.async_create_task = lambda coro, *args, **kwargs: asyncio.create_task(coro)
         self._api_host = host
         self.done = None
 
@@ -58,12 +59,34 @@ class _Flow(EnpalApiPskFlowMixin):
     def async_show_menu(self, **kwargs):
         return {"type": "menu", **kwargs}
 
+    def async_show_progress(self, **kwargs):
+        return {"type": "progress", **kwargs}
+
+    def async_show_progress_done(self, *, next_step_id):
+        # Like Home Assistant: the next step is carried as step_id.
+        return {"type": "progress_done", "step_id": next_step_id}
+
     async def _async_api_psk_done(self, psk_hex, new_key):
         self.done = (psk_hex, new_key)
         return {"type": "done"}
 
     async def _async_api_psk_shown(self):
         return {"type": "shown"}
+
+
+async def window_check(flow):
+    """OK in the window check, then drive the progress view as HA does.
+
+    Returns the form that follows: the confirm step or the window check
+    again with its error.
+    """
+    result = await flow.async_step_api_psk_enrol({})
+    while result["type"] == "progress":
+        assert result["progress_action"] == "api_psk_wait"
+        await asyncio.wait([result["progress_task"]])
+        result = await flow.async_step_api_psk_enrol()
+    assert result["type"] == "progress_done"
+    return await getattr(flow, f"async_step_{result['step_id']}")()
 
 
 @pytest_asyncio.fixture
@@ -104,7 +127,7 @@ async def test_enrolment_happy_path(session):
         result = await flow.async_step_api_psk_enrol()
         assert result["step_id"] == "api_psk_enrol" and not result["errors"]
 
-        result = await flow.async_step_api_psk_enrol({})
+        result = await window_check(flow)
         assert result["step_id"] == "api_psk_enrol_confirm"
         assert result["description_placeholders"]["remaining"] == "8:00"
 
@@ -117,7 +140,8 @@ async def test_enrolment_happy_path(session):
 async def test_enrolment_window_closed(session):
     async with MockEnpalBox(psk=PSK, enrol_window=0) as box:
         flow = _Flow(box.host)
-        result = await flow.async_step_api_psk_enrol({})
+        result = await window_check(flow)
+        assert result["step_id"] == "api_psk_enrol"
         assert result["errors"] == {"base": "enrol_window_closed"}
         assert flow.done is None
 
@@ -126,7 +150,7 @@ async def test_enrolment_window_closed(session):
 async def test_enrolment_window_closes_before_confirm(session):
     async with MockEnpalBox(psk=PSK, enrol_window=30) as box:
         flow = _Flow(box.host)
-        await flow.async_step_api_psk_enrol({})
+        await window_check(flow)
         box.enrol_window = 0
         result = await flow.async_step_api_psk_enrol_confirm({})
         assert result["errors"] == {"base": "enrol_window_closed"}
@@ -137,7 +161,7 @@ async def test_enrolment_window_closes_before_confirm(session):
 @pytest.mark.asyncio
 async def test_enrolment_box_unreachable(session):
     flow = _Flow("127.0.0.1:1")
-    result = await flow.async_step_api_psk_enrol({})
+    result = await window_check(flow)
     assert result["errors"] == {"base": "cannot_connect"}
 
 
@@ -154,13 +178,13 @@ async def test_window_check_retry_once_box_is_up(session):
     # OK while the box is still starting, then OK again in the same form.
     port = await _offline_box_port()
     flow = _Flow(f"127.0.0.1:{port}")
-    result = await flow.async_step_api_psk_enrol({})
+    result = await window_check(flow)
     assert result["step_id"] == "api_psk_enrol"
     assert result["errors"] == {"base": "cannot_connect"}
 
     box = await MockEnpalBox(psk=PSK, enrol_window=300).start(port=port)
     try:
-        result = await flow.async_step_api_psk_enrol({})
+        result = await window_check(flow)
         assert result["step_id"] == "api_psk_enrol_confirm" and not result["errors"]
         assert result["description_placeholders"]["remaining"] == "5:00"
         assert await flow.async_step_api_psk_enrol_confirm({}) == {"type": "done"}
@@ -175,15 +199,23 @@ async def test_window_check_waits_for_a_starting_box(session):
     # step keeps asking and goes on once the box is up and the window open.
     port = await _offline_box_port()
     flow = _Flow(f"127.0.0.1:{port}")
-    step = asyncio.create_task(flow.async_step_api_psk_enrol({}))
+    result = await flow.async_step_api_psk_enrol({})
+    assert result["type"] == "progress"
+    assert result["description_placeholders"] == {"host": f"127.0.0.1:{port}"}
+    task = result["progress_task"]
     await asyncio.sleep(0.3)
-    assert not step.done()
+    assert not task.done()
+    # HA shows the progress again while the task runs.
+    assert (await flow.async_step_api_psk_enrol())["type"] == "progress"
     box = await MockEnpalBox(psk=PSK, enrol_window=0).start(port=port)
     try:
         await asyncio.sleep(0.15)
         box.enrol_window = 300  # opens shortly after the web server is up
-        result = await asyncio.wait_for(step, 3)
-        assert result["step_id"] == "api_psk_enrol_confirm" and not result["errors"]
+        await asyncio.wait_for(asyncio.wait([task]), 3)
+        result = await flow.async_step_api_psk_enrol()
+        assert result == {"type": "progress_done", "step_id": "api_psk_enrol_confirm"}
+        result = await flow.async_step_api_psk_enrol_confirm()
+        assert result["description_placeholders"]["remaining"] == "5:00"
     finally:
         await box.close()
 
@@ -195,7 +227,7 @@ async def test_window_check_gives_up_on_a_closed_window(session):
         flow = _Flow(box.host)
         loop = asyncio.get_running_loop()
         start = loop.time()
-        result = await flow.async_step_api_psk_enrol({})
+        result = await window_check(flow)
         assert result["errors"] == {"base": "enrol_window_closed"}
         assert loop.time() - start < 1.0  # ENROL_WAIT_OPEN, not ..._UNREACHABLE
 
@@ -217,10 +249,10 @@ async def test_confirm_with_box_offline_returns_to_window_check(session):
     box = await MockEnpalBox(psk=PSK, enrol_window=0).start(port=port)
     try:
         # Box up, window not open yet.
-        result = await flow.async_step_api_psk_enrol({})
+        result = await window_check(flow)
         assert result["errors"] == {"base": "enrol_window_closed"}
         box.enrol_window = 240
-        result = await flow.async_step_api_psk_enrol({})
+        result = await window_check(flow)
         assert result["description_placeholders"]["remaining"] == "4:00"
         assert await flow.async_step_api_psk_enrol_confirm({}) == {"type": "done"}
         assert flow.done == (box.psk.hex(), True)
@@ -240,6 +272,16 @@ def test_unreachable_texts_ask_to_confirm_again(lang):
         texts = {section[key] for section in sections}
         assert len(texts) == 1, key
         assert again in texts.pop(), key
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_wait_for_box_progress_is_translated(lang):
+    # Setup, options and the repair dialog show the same progress text.
+    data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+    flows = (data["config"], data["options"], data["issues"]["enpal_api_available"]["fix_flow"])
+    texts = {flow["progress"]["api_psk_wait"] for flow in flows}
+    assert len(texts) == 1
+    assert "{host}" in texts.pop()
 
 
 @pytest.mark.asyncio
