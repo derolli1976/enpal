@@ -47,7 +47,7 @@
       },
       "api_psk_enrol": {
         "title": "Open the setup window on the Enpal Box",
-        "description": "The box hands out a new key only for a short time after a power cut:\n\n1. Switch the Enpal Box off with its built-in circuit breaker.\n2. Leave it off for 5 to 10 minutes.\n3. Switch it on again and wait until it has started.\n4. Continue here within 10 minutes.\n\nConfirm to check whether the setup window of {host} is open."
+        "description": "The box hands out a new key only for a short time after a power cut:\n\n1. Switch the Enpal Box off with its built-in circuit breaker.\n2. Leave it off for 5 to 10 minutes.\n3. Switch it on again and wait until it has started.\n4. Continue here within 10 minutes.\n\nConfirm to check whether the setup window of {host} is open. If the box is still starting up, the dialog waits up to 1.5 minutes for it."
       },
       "api_psk_enrol_confirm": {
         "title": "Request a new key",
@@ -76,8 +76,8 @@
       "no_devices_found": "No Enpal devices found on your network. Please use manual setup.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation. The input fields then appear at the bottom of the form.",
       "influx_unreachable": "The box's InfluxDB is not reachable or token/organisation/bucket are wrong. Check the values and that the box is powered on.",
-      "enrol_window_closed": "The setup window of the Enpal Box is closed. Switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",
-      "cannot_connect": "The Enpal Box cannot be reached.",
+      "enrol_window_closed": "The setup window of the Enpal Box is not open. If the box has just started up, wait a moment and confirm again. Otherwise switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",
+      "cannot_connect": "The Enpal Box cannot be reached. If it was just switched on, wait 1 to 2 minutes until it has started up and confirm again.",
       "api_not_supported": "The Enpal Box does not offer the Enpal API. A newer firmware is required.",
       "psk_not_configured": "No key is set up on the Enpal Box yet. Get a new key from the box.",
       "psk_auth_failed": "The Enpal Box rejected the key. Check the key or get a new one.",
@@ -124,7 +124,7 @@
       },
       "api_psk_enrol": {
         "title": "Open the setup window on the Enpal Box",
-        "description": "The box hands out a new key only for a short time after a power cut:\n\n1. Switch the Enpal Box off with its built-in circuit breaker.\n2. Leave it off for 5 to 10 minutes.\n3. Switch it on again and wait until it has started.\n4. Continue here within 10 minutes.\n\nConfirm to check whether the setup window of {host} is open."
+        "description": "The box hands out a new key only for a short time after a power cut:\n\n1. Switch the Enpal Box off with its built-in circuit breaker.\n2. Leave it off for 5 to 10 minutes.\n3. Switch it on again and wait until it has started.\n4. Continue here within 10 minutes.\n\nConfirm to check whether the setup window of {host} is open. If the box is still starting up, the dialog waits up to 1.5 minutes for it."
       },
       "api_psk_enrol_confirm": {
         "title": "Request a new key",
@@ -155,8 +155,8 @@
       "wallbox_unreachable": "The Wallbox API is not reachable. Make sure the add-on is running and accessible! Test: http://Home-Assistant-IP-ADDRESS:36725/wallbox/status",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation.",
       "influx_unreachable": "The box's InfluxDB is not reachable or token/organisation/bucket are wrong. Check the values and that the box is powered on.",
-      "enrol_window_closed": "The setup window of the Enpal Box is closed. Switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",
-      "cannot_connect": "The Enpal Box cannot be reached.",
+      "enrol_window_closed": "The setup window of the Enpal Box is not open. If the box has just started up, wait a moment and confirm again. Otherwise switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",
+      "cannot_connect": "The Enpal Box cannot be reached. If it was just switched on, wait 1 to 2 minutes until it has started up and confirm again.",
       "api_not_supported": "The Enpal Box does not offer the Enpal API. A newer firmware is required.",
       "psk_not_configured": "No key is set up on the Enpal Box yet. Get a new key from the box.",
       "psk_auth_failed": "The Enpal Box rejected the key. Check the key or get a new one.",
@@ -235,7 +235,7 @@
           },
           "api_psk_enrol": {
             "title": "Open the setup window on the Enpal Box",
-            "description": "The box hands out a new key only for a short time after a power cut:\n\n1. Switch the Enpal Box off with its built-in circuit breaker.\n2. Leave it off for 5 to 10 minutes.\n3. Switch it on again and wait until it has started.\n4. Continue here within 10 minutes.\n\nConfirm to check whether the setup window of {host} is open."
+            "description": "The box hands out a new key only for a short time after a power cut:\n\n1. Switch the Enpal Box off with its built-in circuit breaker.\n2. Leave it off for 5 to 10 minutes.\n3. Switch it on again and wait until it has started.\n4. Continue here within 10 minutes.\n\nConfirm to check whether the setup window of {host} is open. If the box is still starting up, the dialog waits up to 1.5 minutes for it."
           },
           "api_psk_enrol_confirm": {
             "title": "Request a new key",
@@ -254,8 +254,8 @@
           }
         },
         "error": {
-          "enrol_window_closed": "The setup window of the Enpal Box is closed. Switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",
-          "cannot_connect": "The Enpal Box cannot be reached.",
+          "enrol_window_closed": "The setup window of the Enpal Box is not open. If the box has just started up, wait a moment and confirm again. Otherwise switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",
+          "cannot_connect": "The Enpal Box cannot be reached. If it was just switched on, wait 1 to 2 minutes until it has started up and confirm again.",
           "api_not_supported": "The Enpal Box does not offer the Enpal API. A newer firmware is required.",
           "psk_not_configured": "No key is set up on the Enpal Box yet. Get a new key from the box.",
           "psk_auth_failed": "The Enpal Box rejected the key. Check the key or get a new one.",

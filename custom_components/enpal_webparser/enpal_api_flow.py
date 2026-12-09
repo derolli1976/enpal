@@ -22,6 +22,7 @@
 # Repository:   https://github.com/derolli1976/enpal
 #
 
+import asyncio
 import logging
 from typing import Any, Dict, Optional
 
@@ -47,6 +48,14 @@ from .const import CONF_PSK, DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 FIELD_PSK = "api_psk"
+
+# Window check after the user's OK (seconds): how long to wait for a box that
+# is still starting up, how long for the window once the box answers, and
+# the poll interval and timeout of each status request.
+ENROL_WAIT_UNREACHABLE = 90
+ENROL_WAIT_OPEN = 20
+ENROL_POLL_INTERVAL = 3
+ENROL_POLL_TIMEOUT = 5
 
 
 def format_remaining(seconds: int) -> str:
@@ -116,17 +125,56 @@ class EnpalApiPskFlowMixin:
     async def async_step_api_psk_enrol(self, user_input: Optional[Dict[str, Any]] = None):
         errors: Dict[str, str] = {}
         if user_input is not None:
+            error = await self._async_wait_for_enrol_window()
+            if error is None:
+                return await self.async_step_api_psk_enrol_confirm()
+            errors["base"] = error
+        return self._api_psk_enrol_form(errors)
+
+    async def _async_wait_for_enrol_window(self) -> Optional[str]:
+        """Poll the PSK status until the setup window is open.
+
+        Right after power-on the box answers ping long before its web server
+        and API are up, so the user's OK often comes too early. Instead of
+        failing at once, keep asking while the box is unreachable (up to
+        ENROL_WAIT_UNREACHABLE) and, once it answers, give the window a short
+        time to open (ENROL_WAIT_OPEN). Returns None with ``_api_window`` set
+        when the window is open, otherwise the error key of the last answer.
+        """
+        session = async_get_clientsession(self.hass)
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        first_answer: Optional[float] = None
+        while True:
             try:
-                status = await psk_status(async_get_clientsession(self.hass),
-                                          self._api_host)
-                self._api_window = status.enrolment_for
+                status = await psk_status(session, self._api_host,
+                                          timeout=ENROL_POLL_TIMEOUT)
+            except CannotConnect as err:
+                error, reachable = error_key(err), False
+                _LOGGER.debug("[Enpal API] Box not reachable yet: %s", err)
             except EnpalApiError as err:
-                _LOGGER.info("[Enpal API] PSK status check failed: %s", err)
-                errors["base"] = error_key(err)
+                # The web server may answer before the API is ready.
+                error, reachable = error_key(err), True
+                _LOGGER.debug("[Enpal API] PSK status not ready yet: %s", err)
             else:
+                self._api_window = status.enrolment_for
                 if self._api_window > 0:
-                    return await self.async_step_api_psk_enrol_confirm()
-                errors["base"] = "enrol_window_closed"
+                    return None
+                error, reachable = "enrol_window_closed", True
+            now = loop.time()
+            if reachable and first_answer is None:
+                first_answer = now
+            deadline = start + ENROL_WAIT_UNREACHABLE
+            if first_answer is not None:
+                deadline = min(deadline, first_answer + ENROL_WAIT_OPEN)
+            if now + ENROL_POLL_INTERVAL >= deadline:
+                _LOGGER.info("[Enpal API] Setup window not available after %.0f s: %s",
+                             now - start, error)
+                return error
+            await asyncio.sleep(ENROL_POLL_INTERVAL)
+
+    def _api_psk_enrol_form(self, errors: Dict[str, str]):
+        """Form of the window check (its OK checks the setup window again)."""
         return self.async_show_form(
             step_id="api_psk_enrol",
             data_schema=vol.Schema({}),
@@ -155,8 +203,13 @@ class EnpalApiPskFlowMixin:
             # Refresh the remaining time for the form.
             try:
                 self._api_window = (await psk_status(session, self._api_host)).enrolment_for
-            except EnpalApiError:
-                self._api_window = 0
+            except EnpalApiError as err:
+                # The box is not reachable (e.g. still starting up), so the
+                # remaining time is unknown. Back to the window check: its OK
+                # checks the window again, like starting over, instead of
+                # showing 0:00 here.
+                _LOGGER.info("[Enpal API] PSK status check failed: %s", err)
+                return self._api_psk_enrol_form(errors)
         return self.async_show_form(
             step_id="api_psk_enrol_confirm",
             data_schema=vol.Schema({}),

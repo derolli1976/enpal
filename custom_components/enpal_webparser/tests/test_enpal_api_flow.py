@@ -8,6 +8,7 @@
 # To run: pytest custom_components/enpal_webparser/tests/test_enpal_api_flow.py
 #
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -138,6 +139,107 @@ async def test_enrolment_box_unreachable(session):
     flow = _Flow("127.0.0.1:1")
     result = await flow.async_step_api_psk_enrol({})
     assert result["errors"] == {"base": "cannot_connect"}
+
+
+async def _offline_box_port() -> int:
+    """A local port the mock box can come up on later (nothing listens yet)."""
+    box = await MockEnpalBox(psk=PSK).start()
+    port = box._server.port
+    await box.close()
+    return port
+
+
+@pytest.mark.asyncio
+async def test_window_check_retry_once_box_is_up(session):
+    # OK while the box is still starting, then OK again in the same form.
+    port = await _offline_box_port()
+    flow = _Flow(f"127.0.0.1:{port}")
+    result = await flow.async_step_api_psk_enrol({})
+    assert result["step_id"] == "api_psk_enrol"
+    assert result["errors"] == {"base": "cannot_connect"}
+
+    box = await MockEnpalBox(psk=PSK, enrol_window=300).start(port=port)
+    try:
+        result = await flow.async_step_api_psk_enrol({})
+        assert result["step_id"] == "api_psk_enrol_confirm" and not result["errors"]
+        assert result["description_placeholders"]["remaining"] == "5:00"
+        assert await flow.async_step_api_psk_enrol_confirm({}) == {"type": "done"}
+        assert flow.done == (box.psk.hex(), True)
+    finally:
+        await box.close()
+
+
+@pytest.mark.asyncio
+async def test_window_check_waits_for_a_starting_box(session):
+    # OK right after power-on: the box answers ping but not yet HTTP. The
+    # step keeps asking and goes on once the box is up and the window open.
+    port = await _offline_box_port()
+    flow = _Flow(f"127.0.0.1:{port}")
+    step = asyncio.create_task(flow.async_step_api_psk_enrol({}))
+    await asyncio.sleep(0.3)
+    assert not step.done()
+    box = await MockEnpalBox(psk=PSK, enrol_window=0).start(port=port)
+    try:
+        await asyncio.sleep(0.15)
+        box.enrol_window = 300  # opens shortly after the web server is up
+        result = await asyncio.wait_for(step, 3)
+        assert result["step_id"] == "api_psk_enrol_confirm" and not result["errors"]
+    finally:
+        await box.close()
+
+
+@pytest.mark.asyncio
+async def test_window_check_gives_up_on_a_closed_window(session):
+    # Box up for long, window closed: only the short wait, then the error.
+    async with MockEnpalBox(psk=PSK, enrol_window=0) as box:
+        flow = _Flow(box.host)
+        loop = asyncio.get_running_loop()
+        start = loop.time()
+        result = await flow.async_step_api_psk_enrol({})
+        assert result["errors"] == {"base": "enrol_window_closed"}
+        assert loop.time() - start < 1.0  # ENROL_WAIT_OPEN, not ..._UNREACHABLE
+
+
+@pytest.mark.asyncio
+async def test_confirm_with_box_offline_returns_to_window_check(session):
+    # The box went away between the window check and the confirm: the
+    # remaining time is unknown, so no "0:00"; the form goes back to the
+    # window check, whose OK starts over from there.
+    port = await _offline_box_port()
+    flow = _Flow(f"127.0.0.1:{port}")
+    flow._api_window = 300
+    result = await flow.async_step_api_psk_enrol_confirm({})
+    assert result["step_id"] == "api_psk_enrol"
+    assert result["errors"] == {"base": "cannot_connect"}
+    assert "remaining" not in result["description_placeholders"]
+    assert flow.done is None
+
+    box = await MockEnpalBox(psk=PSK, enrol_window=0).start(port=port)
+    try:
+        # Box up, window not open yet.
+        result = await flow.async_step_api_psk_enrol({})
+        assert result["errors"] == {"base": "enrol_window_closed"}
+        box.enrol_window = 240
+        result = await flow.async_step_api_psk_enrol({})
+        assert result["description_placeholders"]["remaining"] == "4:00"
+        assert await flow.async_step_api_psk_enrol_confirm({}) == {"type": "done"}
+        assert flow.done == (box.psk.hex(), True)
+    finally:
+        await box.close()
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_unreachable_texts_ask_to_confirm_again(lang):
+    # The same text in setup, options and the repair dialog, each saying
+    # that confirming again helps once the box has started.
+    data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+    sections = (data["config"]["error"], data["options"]["error"],
+                data["issues"]["enpal_api_available"]["fix_flow"]["error"])
+    again = {"en": "confirm again", "de": "erneut bestätigen"}[lang]
+    for key in ("cannot_connect", "enrol_window_closed"):
+        texts = {section[key] for section in sections}
+        assert len(texts) == 1, key
+        assert again in texts.pop(), key
 
 
 @pytest.mark.asyncio
