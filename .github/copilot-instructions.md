@@ -157,7 +157,7 @@ These steps are identical for every release (beta and final):
 
 1. **Manifest**: Set the version in `custom_components/enpal_webparser/manifest.json` (beta: `X.Y.Zb<n>`, final: `X.Y.Z`).
 2. **Release Notes**: Create `docs/RELEASE_NOTES_<version>.md`. For a final release, consolidate the beta release notes into one document and remove beta-specific hints. Style: German, "du"-address, see "Documentation Writing Style" below. Standard sections: Was ist neu / Fixes, Getestet, Kompatibilität, Unterstützung (sponsoring block).
-3. **README**: Rewrite the "🆕 Neu in Version X" section for the new version and link the new release notes. For a final release, merge the beta sections. Older versions remain as "Aus Version ..." subsections. Check the firmware badge (`tested with enpal firmware`) and update if needed.
+3. **README**: The README describes only the current feature set for end users, short and without technical detail. No version history and no "Neu in Version X" sections; changes belong in the release notes. Update the README only if a user-visible feature changes. Check the firmware badge (`tested with enpal firmware`) and update if needed.
 4. **Copilot instructions**: Update the "Branch Context" section in this file (current version, short summary of the changes, link to the release notes).
 5. **Tests**: Run `pytest` with `PYTHONPATH` set to the project root. All tests must pass.
 6. **Pull Request**: PR from `dev` to `main` with the template from `.github/pull_request_template.md` filled in.

@@ -1,0 +1,54 @@
+# 3.4.0 - Enpal API: die offizielle lokale Schnittstelle
+
+Mit 3.4.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware in der nächsten Zeit nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
+
+Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b3 zusammen.
+
+---
+
+## ✨ Neu: Datenquelle "Enpal API"
+
+- Die Box schickt neue Werte von sich aus, etwa alle 5 Sekunden.
+- Die Verbindung ist verschlüsselt und mit einem Schlüssel geschützt.
+- Du bekommst alle Werte der Box, auch die, die auf der Weboberfläche ausgeblendet sind.
+- Entity-IDs, Historie, Statistiken und Energy Dashboard bleiben erhalten.
+- Die Wallbox (Start, Stopp, Lademodus) läuft über dieselbe Verbindung. Das alte Wallbox Add-on brauchst du dann nicht mehr. Läuft es noch, erinnert dich ein Hinweis unter Reparaturen ans Deinstallieren.
+
+In der Auswahl der Datenquelle ist die Enpal API noch als Beta gekennzeichnet, bis sie auf mehr Boxen im Einsatz ist.
+
+## 🔄 So stellst du um
+
+Sobald deine Box die Enpal API anbietet, erscheint unter **Einstellungen → Reparaturen** der Hinweis **"Enpal API verfügbar"**. Bei einer Neueinrichtung wählt "Automatisch erkennen" die Enpal API von selbst.
+
+Für die Umstellung braucht die Integration einen Schlüssel (PSK) der Box. Der Assistent bietet zwei Wege an:
+
+1. **Neuen Schlüssel holen:** Enpal Box über ihre Sicherung 5 bis 10 Minuten ausschalten, wieder einschalten und innerhalb von 10 Minuten im Assistenten weitermachen.
+2. **Vorhandenen Schlüssel eingeben**, wenn z. B. evcc oder ioBroker die Enpal API schon nutzt.
+
+> ⚠️ Es gibt nur **einen** Schlüssel für alle Programme. Ein neuer Schlüssel macht den bisherigen ungültig. evcc, ioBroker und Co. brauchen dann ebenfalls den neuen. Die Integration zeigt ihn dir einmal an, notiere ihn dir.
+
+Gerade keine Zeit für die Sicherung? Wähle "Vorerst ohne Enpal API weitermachen". Die Umstellung wird dir später wieder angeboten.
+
+Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizierung erforderlich" und führt dich durch die Einrichtung.
+
+## 🛠️ Verbesserungen für alle Datenquellen
+
+- **Firmware 8.53:** Die Box und ihre Firmware-Version werden wieder erkannt. Der Hinweis "HTML-Modus funktioniert nicht mehr" erscheint nur noch, wenn die Box wirklich keine Daten liefert.
+- **Einrichtung:** Der Assistent erscheint vollständig in deiner Sprache. "Keines davon" bei der Gerätesuche führt jetzt zur manuellen Eingabe.
+- **Weniger Log-Einträge** und keine Warnungen mehr ab Home Assistant 2026.12.
+- **DC-Energiezähler:** Fehlt die DC-Leistung kurz, zählt der Zähler für die Lücke nichts mehr hinzu.
+- **Stabiler beim Neuladen und Entfernen** der Integration.
+
+## 🧪 Getestet
+
+_Wird nach Abschluss der Tests ergänzt._
+
+## 🔄 Kompatibilität
+
+- Keine Änderungen an Entity-IDs.
+- Bestehende Einträge behalten ihre Datenquelle. WebSocket, HTML und InfluxDB funktionieren weiter. Die Enpal API wird nur angeboten.
+- Mindestversion bleibt Home Assistant 2024.3.0.
+
+## ❤️ Unterstützung
+
+Wenn dir die Integration hilft und du die Weiterentwicklung unterstützen möchtest, freue ich mich über eine Spende über die **Sponsoring-Sektion** dieses Repositories (Button "Sponsor" oben auf der [Projektseite](https://github.com/derolli1976/enpal)) oder über [Buy Me a Coffee](https://buymeacoffee.com/derolli1976). Danke!
