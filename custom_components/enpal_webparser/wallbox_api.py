@@ -290,7 +290,7 @@ class WallboxApiClient:
         if success and sensor_entities:
             # Wait for wallbox to process the change
             await asyncio.sleep(wait_time)
-            
+
             # Trigger sensor updates
             await self._hass.services.async_call(
                 "homeassistant",
@@ -299,5 +299,142 @@ class WallboxApiClient:
                 blocking=True
             )
             _LOGGER.debug("[Enpal] Triggered refresh for sensors: %s", sensor_entities)
-        
+
         return success
+
+
+# Stream keys that reflect the wallbox state in Enpal API mode.
+API_MODE_KEY = "Mode.Charge.Connector.1"
+API_STATUS_KEY = "Status.Wallbox.Connector.1"
+
+# UI mode -> charge mode of the Enpal API ("Full" is called "fast" there).
+API_CHARGE_MODES = {
+    "eco": "eco",
+    "full": "fast",
+    "solar": "solar",
+    "smart": "smart",
+}
+
+
+class EnpalApiWallboxClient(WallboxApiClient):
+    """Wallbox control through the official Enpal API.
+
+    Same method surface as :class:`WallboxApiClient`, so switch, select and
+    buttons work unchanged, but without the Blazor/add-on fallbacks: every
+    action is one request on the shared API session. A rejected request
+    raises ``HomeAssistantError`` so the UI shows it. An accepted request is
+    followed up in the background; if the change does not show up in the
+    value stream in time, a warning is logged.
+    """
+
+    def __init__(self, hass: HomeAssistant, api_client, verify_timeout: float = 60,
+                 verify_interval: float = 2):
+        super().__init__(hass)
+        self._api = api_client
+        self._verify_timeout = verify_timeout
+        self._verify_interval = verify_interval
+
+    async def close(self) -> None:
+        """The API session belongs to the config entry, not to the wallbox."""
+
+    async def _call(self, action_name: str, request, verify=None) -> bool:
+        from homeassistant.exceptions import HomeAssistantError
+
+        from .api.enpal_api_client import EnpalApiError, WallboxError
+
+        try:
+            await request()
+        except WallboxError as err:
+            _LOGGER.warning("[Enpal API] Wallbox %s rejected by the box: %s", action_name, err)
+            raise HomeAssistantError(
+                f"Wallbox {action_name} failed ({err.code})"
+                + (f": {err.message}" if err.message else "")
+            ) from err
+        except EnpalApiError as err:
+            _LOGGER.warning("[Enpal API] Wallbox %s failed: %s", action_name, err)
+            raise HomeAssistantError(f"Wallbox {action_name} failed: {err}") from err
+        _LOGGER.info("[Enpal API] Wallbox %s accepted", action_name)
+        if verify is not None:
+            key, expected, predicate = verify
+            self._hass.async_create_background_task(
+                self._verify(action_name, key, expected, predicate),
+                f"enpal_wallbox_verify_{action_name}",
+            )
+        return True
+
+    async def _verify(self, action_name: str, key: str, expected: str, predicate) -> bool:
+        """Warn when an accepted change does not reach the value stream."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._verify_timeout
+        while True:
+            value = self._api.raw_value(key) or {}
+            current = value.get("value") if value.get("status", "available") == "available" else None
+            if current is not None and predicate(str(current).lower()):
+                return True
+            if loop.time() >= deadline:
+                _LOGGER.warning(
+                    "[Enpal API] Wallbox %s was accepted, but %s does not show %s after %.0fs "
+                    "(current: %s)",
+                    action_name, key, expected, self._verify_timeout, current,
+                )
+                return False
+            await asyncio.sleep(self._verify_interval)
+
+    @staticmethod
+    def _ui_mode(value: str) -> str:
+        from .const import WALLBOX_LEGACY_MODE_MAP
+
+        return WALLBOX_LEGACY_MODE_MAP.get(value, value)
+
+    async def _set_mode(self, ui_mode: str) -> bool:
+        api_mode = API_CHARGE_MODES[ui_mode]
+        return await self._call(
+            f"set {ui_mode}",
+            lambda: self._api.set_charge_mode(api_mode),
+            (API_MODE_KEY, ui_mode, lambda current: self._ui_mode(current) == ui_mode),
+        )
+
+    async def start_charging(self) -> bool:
+        return await self._call(
+            "start", self._api.start_charging,
+            (API_STATUS_KEY, "charging", lambda current: current == "charging"),
+        )
+
+    async def stop_charging(self) -> bool:
+        return await self._call(
+            "stop", self._api.stop_charging,
+            (API_STATUS_KEY, "not charging", lambda current: current != "charging"),
+        )
+
+    async def set_mode_eco(self) -> bool:
+        return await self._set_mode("eco")
+
+    async def set_mode_solar(self) -> bool:
+        return await self._set_mode("solar")
+
+    async def set_mode_full(self) -> bool:
+        return await self._set_mode("full")
+
+    async def set_mode_smart(self) -> bool:
+        return await self._set_mode("smart")
+
+    async def get_status(self, timeout: int = 15) -> Optional[dict]:
+        """Mode and status in the format of the legacy add-on.
+
+        Feeds the fallback wallbox sensors when the stream does not carry the
+        mode/status keys (the stream keys are preferred by sensor.py).
+        """
+        from .api.enpal_api_client import EnpalApiError
+
+        try:
+            mode = await self._api.get_charge_mode()
+        except EnpalApiError as err:
+            _LOGGER.debug("[Enpal API] Wallbox charge mode not available: %s", err)
+            return None
+        value = self._api.raw_value(API_STATUS_KEY) or {}
+        status = value.get("value") if value.get("status", "available") == "available" else None
+        return {
+            "success": True,
+            "mode": mode,
+            "status": str(status).lower() if status is not None else None,
+        }

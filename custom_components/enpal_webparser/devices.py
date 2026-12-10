@@ -18,6 +18,7 @@
 # See README.md for setup and usage instructions.
 #
 
+import dataclasses
 import logging
 
 from homeassistant.config_entries import ConfigEntry
@@ -56,25 +57,39 @@ SUB_DEVICE_GROUPS = {
 }
 
 
-def main_device_info() -> DeviceInfo:
-    """Return the device info of the Enpal Box itself."""
-    return DeviceInfo(
-        identifiers={(DOMAIN, MAIN_DEVICE_ID)},
-        name=MAIN_DEVICE_NAME,
-        manufacturer="Enpal",
+def _main_device_fields() -> dict:
+    """Registry fields of the Enpal Box itself, as plain keyword arguments."""
+    return {
+        "identifiers": {(DOMAIN, MAIN_DEVICE_ID)},
+        "name": MAIN_DEVICE_NAME,
+        "manufacturer": "Enpal",
         # The box exposes no model designation. Explicitly None (instead of
         # omitting the key) so the registry drops the legacy "Webparser".
-        model=None,
-    )
+        "model": None,
+    }
+
+
+def main_device_info() -> DeviceInfo:
+    """Return the device info of the Enpal Box itself."""
+    return DeviceInfo(**_main_device_fields())
+
+
+def _device_info_fields() -> frozenset:
+    """Field names DeviceInfo accepts on the running Home Assistant.
+
+    DeviceInfo is a TypedDict up to 2026.11 and a dataclass since 2026.12,
+    which reports reading the TypedDict key sets as deprecated.
+    """
+    if dataclasses.is_dataclass(DeviceInfo):
+        return frozenset(f.name for f in dataclasses.fields(DeviceInfo))
+    return frozenset(DeviceInfo.__optional_keys__ | DeviceInfo.__required_keys__)
 
 
 # Home Assistant 2026.8 deprecated DeviceInfo["via_device"] (identifier tuple)
 # in favor of "via_device_id" (device registry id); "via_device" is removed in
 # 2027.8. Older versions reject the unknown "via_device_id" key, so pick the
 # key the running version supports.
-SUPPORTS_VIA_DEVICE_ID = "via_device_id" in (
-    DeviceInfo.__optional_keys__ | DeviceInfo.__required_keys__
-)
+SUPPORTS_VIA_DEVICE_ID = "via_device_id" in _device_info_fields()
 
 
 def device_info_for_group(
@@ -88,15 +103,17 @@ def device_info_for_group(
     key = SUB_DEVICE_GROUPS.get(group or "")
     if key is None:
         return main_device_info()
-    info = DeviceInfo(
-        identifiers={(DOMAIN, f"{MAIN_DEVICE_ID}_{key}")},
-        translation_key=key,
-    )
+    # Build the fields first and create DeviceInfo once: since 2026.12 it is
+    # a dataclass and item assignment is deprecated.
+    fields: dict = {
+        "identifiers": {(DOMAIN, f"{MAIN_DEVICE_ID}_{key}")},
+        "translation_key": key,
+    }
     if SUPPORTS_VIA_DEVICE_ID and main_device_id:
-        info["via_device_id"] = main_device_id  # type: ignore[typeddict-unknown-key]
+        fields["via_device_id"] = main_device_id
     else:
-        info["via_device"] = (DOMAIN, MAIN_DEVICE_ID)
-    return info
+        fields["via_device"] = (DOMAIN, MAIN_DEVICE_ID)
+    return DeviceInfo(**fields)
 
 
 class EnpalDeviceEntity(Entity):
@@ -146,7 +163,7 @@ def async_setup_devices(hass: HomeAssistant, entry: ConfigEntry) -> str:
 
     device_registry = dr.async_get(hass)
     main_device = device_registry.async_get_or_create(
-        config_entry_id=entry.entry_id, **main_device_info()
+        config_entry_id=entry.entry_id, **_main_device_fields()
     )
     sub_identifiers = _sub_device_identifiers()
 

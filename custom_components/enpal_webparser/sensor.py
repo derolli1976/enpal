@@ -25,6 +25,7 @@ from bs4 import BeautifulSoup
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity import EntityCategory
@@ -48,13 +49,21 @@ from .utils import (
     parse_enpal_html_sensors
 )
 
-from .api import EnpalWebSocketClient, EnpalHtmlClient, EnpalInfluxClient, EnpalApiClient
+from .api import (
+    EnpalApiClient,
+    EnpalHtmlClient,
+    EnpalInfluxClient,
+    EnpalLocalApiClient,
+    EnpalWebSocketClient,
+)
 
 from .const import (
     DEFAULT_INTERVAL,
     DEFAULT_TIMEOUT,
+    DATA_SOURCE_ENPAL_API,
     DEFAULT_URL,
     DOMAIN,
+    ENPAL_API_AUTH_FAILURE_THRESHOLD,
     HTML_MODE_BROKEN_FIRMWARE,
     WALLBOX_MODE_SOURCE_CANDIDATES,
     WALLBOX_STATUS_SOURCE_CANDIDATES,
@@ -87,16 +96,33 @@ def _html_mode_issue_id(entry: ConfigEntry) -> str:
     return f"html_mode_unsupported_firmware_{entry.entry_id}"
 
 
-def _manage_html_mode_issue(hass, entry, firmware_version) -> None:
-    """Surface a repairs issue when HTML mode is used on firmware 8.51+.
+# Groups the deviceMessages page pre-renders even when the device tables
+# only arrive through the WebSocket (firmware 8.51/8.52).
+_PRE_RENDERED_GROUPS = {"Site Data"}
 
-    Since firmware 8.51 the /deviceMessages page only pre-renders "Site Data";
-    all device tables arrive via WebSocket, so a fixed HTML data source leaves
-    almost every entity unavailable. The repair flow switches the entry to
-    WebSocket mode with one click.
+
+def html_mode_lacks_device_data(firmware_version, sensors) -> bool:
+    """Whether HTML mode is stuck without device tables.
+
+    Firmware 8.51 started to pre-render only "Site Data" on /deviceMessages;
+    8.53 serves the device tables over HTTP again. Decide by the content,
+    and only on firmware that can show the problem at all.
+    """
+    if not firmware_supports_websocket(firmware_version, HTML_MODE_BROKEN_FIRMWARE):
+        return False
+    return not any(s.get("group") not in _PRE_RENDERED_GROUPS for s in (sensors or []))
+
+
+def _manage_html_mode_issue(hass, entry, firmware_version, sensors=None) -> None:
+    """Surface a repairs issue when HTML mode gets no device data.
+
+    On firmware 8.51/8.52 the /deviceMessages page only pre-renders "Site
+    Data"; all device tables arrive via WebSocket, so a fixed HTML data
+    source leaves almost every entity unavailable. The repair flow switches
+    the entry to WebSocket mode with one click.
     """
     issue_id = _html_mode_issue_id(entry)
-    if firmware_supports_websocket(firmware_version, HTML_MODE_BROKEN_FIRMWARE):
+    if html_mode_lacks_device_data(firmware_version, sensors):
         _LOGGER.warning(
             "[Enpal] HTML mode configured but firmware %s no longer serves "
             "device data over HTTP; raising repair issue",
@@ -147,8 +173,8 @@ def _manage_wallbox_status_issue(hass, entry, data, status_source, data_source=N
         ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback):
-    _LOGGER.info("[Enpal] sensor.py async_setup_entry started")
+async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
+    _LOGGER.info("[Enpal] Preparing sensor coordinator")
 
     url = entry.options.get("url", DEFAULT_URL)
     interval = entry.options.get("interval", DEFAULT_INTERVAL)
@@ -166,7 +192,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     api_client: EnpalApiClient
     base_url = url.replace("/deviceMessages", "").rstrip("/")
     
-    if data_source == "websocket":
+    entry_api_client = hass.data.get(DOMAIN, {}).get(entry.entry_id, {}).get("api_client")
+    if data_source == DATA_SOURCE_ENPAL_API and entry_api_client is not None:
+        # Created and connected in __init__.py, shared with the wallbox.
+        _LOGGER.info("[Enpal] Using Enpal API client (push mode, beta)")
+        api_client = entry_api_client
+        ir.async_delete_issue(hass, DOMAIN, _html_mode_issue_id(entry))
+    elif data_source == "websocket":
         _LOGGER.info("[Enpal] Using WebSocket client (push mode)")
         api_client = EnpalWebSocketClient(base_url, groups=groups, excluded_groups=excluded_groups)
         # Entry may have just been switched away from HTML mode via the repair flow.
@@ -185,11 +217,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         _LOGGER.info("[Enpal] Using HTML client")
         api_client = EnpalHtmlClient(base_url, groups=groups, excluded_groups=excluded_groups)
 
+    hass.data[DOMAIN][entry.entry_id]["api_client"] = api_client
     last_successful_data = []
 
     async def async_update_data():
         nonlocal last_successful_data
         try:
+            # Enpal API: a PSK that keeps failing must not end in silently
+            # unavailable entities; let Home Assistant ask for a new one.
+            if (
+                isinstance(api_client, EnpalLocalApiClient)
+                and api_client.auth_failures >= ENPAL_API_AUTH_FAILURE_THRESHOLD
+            ):
+                _LOGGER.error(
+                    "[Enpal API] The box rejected the PSK %d times in a row; it is "
+                    "no longer valid. Asking for a new one.",
+                    api_client.auth_failures,
+                )
+                await api_client.close()
+                raise ConfigEntryAuthFailed("Enpal API PSK rejected")
+
             # Connect if not already connected
             if not api_client.is_connected():
                 connected = await api_client.connect()
@@ -204,10 +251,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             last_successful_data = sensors
 
             if isinstance(api_client, EnpalHtmlClient):
-                _manage_html_mode_issue(hass, entry, api_client.firmware_version)
+                _manage_html_mode_issue(hass, entry, api_client.firmware_version, sensors)
 
             return sensors
 
+        except ConfigEntryAuthFailed:
+            raise
         except Exception as e:
             if last_successful_data:
                 _LOGGER.warning("[Enpal] Error during update, using last known good values: %s", e)
@@ -230,10 +279,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     coordinator.api_client = api_client
 
     # Register push callback for WebSocket client
-    if data_source == "websocket" and isinstance(api_client, EnpalWebSocketClient):
+    if isinstance(api_client, (EnpalWebSocketClient, EnpalLocalApiClient)):
         async def _on_push_data(result: dict) -> None:
             """Apply WebSocket push data without resetting the poll timer.
 
+            Used by the WebSocket client and the Enpal API client.
             ``coordinator.async_set_updated_data`` reschedules the coordinator's
             interval refresh on every call.  WebSocket pushes arrive every few
             seconds, so using it here would perpetually reset the timer and the
@@ -267,11 +317,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     })
 
     hass.data[DOMAIN]["coordinator"] = coordinator
+    hass.data[DOMAIN][entry.entry_id]["coordinator"] = coordinator
 
     await coordinator.async_config_entry_first_refresh()
-    _LOGGER.info("[Enpal] Verfügbare Sensoren nach HTML-Parsing:")
-    for sensor in coordinator.data:
-        _LOGGER.info("[Enpal]   Name: %s -> UID: %s", sensor["name"], make_id(sensor["name"]))
+    return coordinator
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback):
+    # Prepared/validated by __init__ before any platform is registered.
+    coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
+    interval = entry.options.get("interval", DEFAULT_INTERVAL)
+    data_source = entry.options.get("data_source", "html")
+    # One summary line on info level; the full list only on debug level (one
+    # line per sensor on every (re)load flooded the log).
+    _LOGGER.info("[Enpal] %d sensors available from %s", len(coordinator.data), data_source)
+    if _LOGGER.isEnabledFor(logging.DEBUG):
+        for sensor in coordinator.data:
+            _LOGGER.debug("[Enpal]   Name: %s -> UID: %s", sensor["name"], make_id(sensor["name"]))
 
     use_wallbox = entry.options.get("use_wallbox", False)
 
@@ -368,6 +430,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                     update_interval=timedelta(seconds=interval),
                 )
 
+                entry_data["wallbox_coordinator"] = wallbox_coordinator
                 hass.async_create_task(wallbox_coordinator.async_refresh())
 
                 entities.extend([
@@ -448,7 +511,9 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
                 self._value = 0.0
         else:
             self._value = 0.0
-        self._coordinator.async_add_listener(self._handle_coordinator_update)
+        self.async_on_remove(
+            self._coordinator.async_add_listener(self._handle_coordinator_update)
+        )
 
     def _select_source_uid(self, available_ids: set) -> str | None:
         """Pick the best DC power sensor from the currently available ids.
@@ -495,6 +560,12 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
         now = datetime.now()
         for sensor in self._coordinator.data:
             if make_id(sensor["name"]) == self._active_source_uid:
+                if not sensor.get("available", True) or sensor.get("value") is None:
+                    # Enpal API mode: the reading is missing. Accrue nothing
+                    # and restart the time base, otherwise the next reading
+                    # would be multiplied by the whole gap (phantom spike).
+                    self._last_update_time = None
+                    break
                 try:
                     power_watt = float(sensor["value"])
 
@@ -552,9 +623,11 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
 
     async def async_added_to_hass(self):
         await RestoreEntity.async_added_to_hass(self)
-        async_track_state_change_event(
+        # Unsubscribe on removal; otherwise every reload leaves a listener
+        # of the old instance behind.
+        self.async_on_remove(async_track_state_change_event(
             self.hass, self._source_entity_id, self._handle_state_update
-        )
+        ))
         last_state = await self.async_get_last_state()
         if last_state and last_state.state not in (None, 'unknown', 'unavailable'):
             try:
@@ -576,8 +649,11 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
     @callback
     def _handle_state_update(self, event):
         today = datetime.now().date()
+        new_state = event.data.get("new_state")
+        if new_state is None:  # source entity removed
+            return
         try:
-            new_total = float(event.data["new_state"].state)
+            new_total = float(new_state.state)
         except (TypeError, ValueError):
             return
 
