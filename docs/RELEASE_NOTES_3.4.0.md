@@ -14,7 +14,7 @@ Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b4 zusammen.
 - Entity-IDs, Historie, Statistiken und Energy Dashboard bleiben erhalten.
 - Die Wallbox (Start, Stopp, Lademodus) läuft über dieselbe Verbindung. Das alte Wallbox Add-on brauchst du dann nicht mehr. Läuft es noch, erinnert dich ein Hinweis unter Reparaturen ans Deinstallieren.
 - Meldet die Box einen Wert kurz als fehlend, behält die Integration bis zu 60 Sekunden den letzten Wert. So flackert z. B. der Zähler für den Netzbezug nicht, den manche Boxen bei höherem Bezug immer wieder kurz verwerfen.
-- Liefert die Box den Gesamtverbrauch nicht (Anlagen mit Huawei-Wechselrichter), berechnet die Integration ihn wie die Weboberfläche der Box: Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung. Der Zähler sinkt dabei nie, damit das Energy Dashboard keine Sprünge zeigt.
+- Liefert die Box den Gesamtverbrauch nicht (Anlagen mit Huawei-Wechselrichter), berechnet die Integration ihn wie die Weboberfläche der Box: Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung. Der Zähler sinkt dabei nie, auch wenn die Box zwischendurch einzelne eigene Werte schickt, damit das Energy Dashboard keine Sprünge zeigt.
 
 In der Auswahl der Datenquelle ist die Enpal API noch als Beta gekennzeichnet, bis sie auf mehr Boxen im Einsatz ist.
 

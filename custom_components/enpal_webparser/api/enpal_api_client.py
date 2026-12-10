@@ -83,6 +83,19 @@ _STATUS_NOT_PRESENT = ("unsupported", "notApplicable")
 def _is_available(value: Dict[str, Any]) -> bool:
     return value.get("status", "available") == "available"
 
+
+def _value_kwh(value: Dict[str, Any]) -> Optional[float]:
+    """Energy value in kWh, None if not numeric or in an unknown unit."""
+    number = value.get("value")
+    if isinstance(number, bool) or not isinstance(number, (int, float)):
+        return None
+    unit = value.get("unit")
+    if unit == "Wh":
+        return number / 1000
+    if unit == "MWh":
+        return number * 1000
+    return float(number) if unit in (None, "kWh") else None
+
 CHARGE_MODES = ("eco", "fast", "solar", "smart")
 
 DATA_SOURCE = "enpal_api"
@@ -949,8 +962,8 @@ class EnpalLocalApiClient(EnpalApiClient):
             if not isinstance(key, str) or not key:
                 continue
             self._raw[key] = value
-            if key == CONSUMPTION_LIFETIME_KEY and not _is_available(value):
-                continue  # calculated below instead
+            if key == CONSUMPTION_LIFETIME_KEY:
+                continue  # set below, from the box value or calculated
             if self._hold_missing(key, value, now):
                 continue
             sensors = api_value_to_sensors(value, self.excluded_groups,
@@ -974,15 +987,9 @@ class EnpalLocalApiClient(EnpalApiClient):
             # counts as 0; anything else (e.g. missing) is unknown.
             return 0.0 if raw is None or raw.get("status") in _STATUS_NOT_PRESENT else None
         sensor = sensors[0]
-        value = sensor.get("value")
-        if sensor.get("available") is False or not isinstance(value, (int, float)):
+        if sensor.get("available") is False:
             return None
-        unit = sensor.get("unit")
-        if unit == "Wh":
-            return value / 1000
-        if unit == "MWh":
-            return value * 1000
-        return float(value) if unit in (None, "kWh") else None
+        return _value_kwh(sensor)
 
     def _update_calculated_consumption(self) -> bool:
         """Calculate the total consumption counter when the box does not send it.
@@ -990,40 +997,48 @@ class EnpalLocalApiClient(EnpalApiClient):
         Returns whether the sensor changed.
         """
         raw = self._raw.get(CONSUMPTION_LIFETIME_KEY)
-        if raw is not None and _is_available(raw):
-            self._consumption_floor = None  # the box's own value is used
-            return False
-        # The initial values are complete only once the session is ready
-        # (snapshot marked, stream quiet or timeout); a calculation before
-        # that could miss terms and start too high.
-        if not self._session_ready:
-            return False
         previous = self._sensors_by_key.get(CONSUMPTION_LIFETIME_KEY)
-        total = 0.0
-        for key, sign in CONSUMPTION_TERMS:
-            term = self._term_kwh(key)
-            if term is None:
-                if previous and all(s.get("available", True) for s in previous):
-                    self._sensors_by_key[CONSUMPTION_LIFETIME_KEY] = unavailable_copies(previous)
-                    return True
+        box_total = _value_kwh(raw) if raw is not None and _is_available(raw) else None
+        if box_total is not None:
+            # Some boxes (e.g. Huawei) send the value only now and then and
+            # report it as unsupported in between; it shares the floor with
+            # the calculation so the counter never steps back between both.
+            total = round(box_total, 2)
+            stamp = raw.get("timestamp")
+            device_type = raw.get("deviceType") or "site"
+        else:
+            # The initial values are complete only once the session is ready
+            # (snapshot marked, stream quiet or timeout); a calculation before
+            # that could miss terms and start too high.
+            if not self._session_ready:
                 return False
-            total += sign * term
-        total = round(total, 2)
+            total = 0.0
+            for key, sign in CONSUMPTION_TERMS:
+                term = self._term_kwh(key)
+                if term is None:
+                    if previous and all(s.get("available", True) for s in previous):
+                        self._sensors_by_key[CONSUMPTION_LIFETIME_KEY] = unavailable_copies(previous)
+                        return True
+                    return False
+                total += sign * term
+            total = round(total, 2)
+            stamps = [self._raw[k].get("timestamp") for k, _ in CONSUMPTION_TERMS
+                      if k in self._raw and self._raw[k].get("timestamp")]
+            stamp = max(stamps) if stamps else None
+            device_type = "site"
+            if not self._consumption_logged:
+                self._consumption_logged = True
+                _LOGGER.info("[Enpal API] The box does not send %s; calculating it from "
+                             "production, grid and battery counters", CONSUMPTION_LIFETIME_KEY)
         if self._consumption_floor is not None and total < self._consumption_floor:
             total = self._consumption_floor
         self._consumption_floor = total
         if (previous and previous[0].get("available", True)
                 and previous[0].get("value") == total):
             return False
-        if not self._consumption_logged:
-            self._consumption_logged = True
-            _LOGGER.info("[Enpal API] The box does not send %s; calculating it from production, "
-                         "grid and battery counters", CONSUMPTION_LIFETIME_KEY)
-        stamps = [self._raw[k].get("timestamp") for k, _ in CONSUMPTION_TERMS
-                  if k in self._raw and self._raw[k].get("timestamp")]
         sensors = api_value_to_sensors({
-            "status": "available", "key": CONSUMPTION_LIFETIME_KEY, "deviceType": "site",
-            "value": total, "unit": "kWh", "timestamp": max(stamps) if stamps else None,
+            "status": "available", "key": CONSUMPTION_LIFETIME_KEY, "deviceType": device_type,
+            "value": total, "unit": "kWh", "timestamp": stamp,
         }, self.excluded_groups, previous)
         if not sensors:
             return False

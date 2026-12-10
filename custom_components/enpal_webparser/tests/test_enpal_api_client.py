@@ -503,6 +503,26 @@ async def test_box_value_for_total_consumption_wins():
 
 
 @pytest.mark.asyncio
+async def test_occasional_box_value_does_not_make_consumption_go_down():
+    # Live Huawei box: the value is unsupported, but every few minutes one
+    # packet carries it as available. The calculation afterwards may be a
+    # little lower and must not step the counter back.
+    async with _box_and_client(values=_counters()) as (box, client):
+        await client.connect()
+        assert _consumption(client)["value"] == 38612.57
+        await box.push([make_value("Energy.Consumption.Total.Lifetime", 38612.66, "kWh", "site")])
+        assert await _wait_for(lambda: _consumption(client)["value"] == 38612.66)
+        await box.push([make_value("Energy.Consumption.Total.Lifetime", None,
+                                   device_type="inverter", status="unsupported"),
+                        make_value("Power.DC.Total", 5, "W", "inverter")])
+        await asyncio.sleep(0.2)
+        assert _consumption(client)["value"] == 38612.66
+        assert _consumption(client)["available"] is not False
+        await box.push([make_value("Energy.Grid.Import.Lifetime", 19306.27, "kWh", "inverter")])
+        assert await _wait_for(lambda: _consumption(client)["value"] == 38613.57)
+
+
+@pytest.mark.asyncio
 async def test_calculated_consumption_without_battery():
     async with _box_and_client(values=_counters(battery=False)) as (box, client):
         await client.connect()
