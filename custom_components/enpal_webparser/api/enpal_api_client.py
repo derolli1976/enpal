@@ -34,7 +34,7 @@ import aiohttp
 from noise.connection import NoiseConnection
 
 from .base import EnpalApiClient
-from .enpal_api_mapping import api_value_to_sensors, build_sensor_list
+from .enpal_api_mapping import api_value_to_sensors, build_sensor_list, unavailable_copies
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -57,6 +57,44 @@ CLOSE_CODE_PSK_REJECTED = 4001
 DEFAULT_HEARTBEAT = 30
 # Retries of a request the box declined because of the rate limit.
 RATE_LIMIT_RETRIES = 2
+
+# Seconds a reading keeps its last value while the box reports it as not
+# available. The box drops values for short moments (e.g. its rate-of-change
+# check rejects Energy.Grid.Import.Lifetime above about 350 W of import);
+# only a longer gap shows as unavailable.
+MISSING_GRACE = 60
+
+# Total consumption counter. Huawei based boxes report it as unsupported; the
+# box's web page calculates it from the other lifetime counters (kWh):
+# production + grid import + battery discharge - grid export - battery charge.
+CONSUMPTION_LIFETIME_KEY = "Energy.Consumption.Total.Lifetime"
+CONSUMPTION_TERMS = (
+    ("Energy.Production.Total.Lifetime", 1),
+    ("Energy.Grid.Import.Lifetime", 1),
+    ("Energy.Battery.Discharge.Lifetime", 1),
+    ("Energy.Grid.Export.Lifetime", -1),
+    ("Energy.Battery.Charge.Lifetime", -1),
+)
+# Statuses meaning the device does not have the reading at all (counts as 0
+# in the calculation, e.g. the battery terms of a system without battery).
+_STATUS_NOT_PRESENT = ("unsupported", "notApplicable")
+
+
+def _is_available(value: Dict[str, Any]) -> bool:
+    return value.get("status", "available") == "available"
+
+
+def _value_kwh(value: Dict[str, Any]) -> Optional[float]:
+    """Energy value in kWh, None if not numeric or in an unknown unit."""
+    number = value.get("value")
+    if isinstance(number, bool) or not isinstance(number, (int, float)):
+        return None
+    unit = value.get("unit")
+    if unit == "Wh":
+        return number / 1000
+    if unit == "MWh":
+        return number * 1000
+    return float(number) if unit in (None, "kWh") else None
 
 CHARGE_MODES = ("eco", "fast", "solar", "smart")
 
@@ -537,6 +575,15 @@ class EnpalLocalApiClient(EnpalApiClient):
         self._raw: Dict[str, Dict[str, Any]] = {}
         self._sensors_by_key: Dict[str, List[Dict[str, Any]]] = {}
         self._sensor_list: Optional[List[Dict[str, Any]]] = None
+        # Readings held at their last value although the box reports them as
+        # not available: since when, and the timer that ends the hold.
+        self.missing_grace: float = MISSING_GRACE
+        self._missing_since: Dict[str, float] = {}
+        self._missing_timers: Dict[str, asyncio.TimerHandle] = {}
+        # Highest calculated total consumption so far: the counter must not
+        # go down when its terms arrive at slightly different times.
+        self._consumption_floor: Optional[float] = None
+        self._consumption_logged = False
         self._first_values_at: Optional[float] = None
         self._last_values_at: float = 0.0
         # Set by the `values` message that completes the initial snapshot.
@@ -627,6 +674,8 @@ class EnpalLocalApiClient(EnpalApiClient):
                 pass
         for task in list(self._tasks):
             task.cancel()
+        for key in list(self._missing_timers):
+            self._end_missing_hold(key)
         if self._channel is not None:
             await self._channel.close()
             self._channel = None
@@ -853,6 +902,8 @@ class EnpalLocalApiClient(EnpalApiClient):
         self._connected = True
         self._renewing = False
         self._attempt_done.set()
+        if self._update_calculated_consumption():
+            self._sensor_list = None
         await self._push()
 
     def _on_disconnect(self) -> None:
@@ -911,15 +962,142 @@ class EnpalLocalApiClient(EnpalApiClient):
             if not isinstance(key, str) or not key:
                 continue
             self._raw[key] = value
+            if key == CONSUMPTION_LIFETIME_KEY:
+                continue  # set below, from the box value or calculated
+            if self._hold_missing(key, value, now):
+                continue
             sensors = api_value_to_sensors(value, self.excluded_groups,
                                            self._sensors_by_key.get(key))
             if sensors:
                 self._sensors_by_key[key] = sensors
                 changed = True
+        if self._update_calculated_consumption():
+            changed = True
         if changed:
-            self._sensor_list = None
-            if self._session_ready:
-                self._spawn(self._push())
+            self._sensors_changed()
+
+    # -- calculated total consumption -----------------------------------
+
+    def _term_kwh(self, key: str) -> Optional[float]:
+        """Current value of a consumption term in kWh, None if unknown now."""
+        sensors = self._sensors_by_key.get(key)
+        if not sensors:
+            raw = self._raw.get(key)
+            # Never had a value: only a reading the device does not have
+            # counts as 0; anything else (e.g. missing) is unknown.
+            return 0.0 if raw is None or raw.get("status") in _STATUS_NOT_PRESENT else None
+        sensor = sensors[0]
+        if sensor.get("available") is False:
+            return None
+        return _value_kwh(sensor)
+
+    def _update_calculated_consumption(self) -> bool:
+        """Calculate the total consumption counter when the box does not send it.
+
+        Returns whether the sensor changed.
+        """
+        raw = self._raw.get(CONSUMPTION_LIFETIME_KEY)
+        previous = self._sensors_by_key.get(CONSUMPTION_LIFETIME_KEY)
+        box_total = _value_kwh(raw) if raw is not None and _is_available(raw) else None
+        if box_total is not None:
+            # Some boxes (e.g. Huawei) send the value only now and then and
+            # report it as unsupported in between; it shares the floor with
+            # the calculation so the counter never steps back between both.
+            total = round(box_total, 2)
+            stamp = raw.get("timestamp")
+            device_type = raw.get("deviceType") or "site"
+        else:
+            # The initial values are complete only once the session is ready
+            # (snapshot marked, stream quiet or timeout); a calculation before
+            # that could miss terms and start too high.
+            if not self._session_ready:
+                return False
+            total = 0.0
+            for key, sign in CONSUMPTION_TERMS:
+                term = self._term_kwh(key)
+                if term is None:
+                    if previous and all(s.get("available", True) for s in previous):
+                        self._sensors_by_key[CONSUMPTION_LIFETIME_KEY] = unavailable_copies(previous)
+                        return True
+                    return False
+                total += sign * term
+            total = round(total, 2)
+            stamps = [self._raw[k].get("timestamp") for k, _ in CONSUMPTION_TERMS
+                      if k in self._raw and self._raw[k].get("timestamp")]
+            stamp = max(stamps) if stamps else None
+            device_type = "site"
+            if not self._consumption_logged:
+                self._consumption_logged = True
+                _LOGGER.info("[Enpal API] The box does not send %s; calculating it from "
+                             "production, grid and battery counters", CONSUMPTION_LIFETIME_KEY)
+        if self._consumption_floor is not None and total < self._consumption_floor:
+            total = self._consumption_floor
+        self._consumption_floor = total
+        if (previous and previous[0].get("available", True)
+                and previous[0].get("value") == total):
+            return False
+        sensors = api_value_to_sensors({
+            "status": "available", "key": CONSUMPTION_LIFETIME_KEY, "deviceType": device_type,
+            "value": total, "unit": "kWh", "timestamp": stamp,
+        }, self.excluded_groups, previous)
+        if not sensors:
+            return False
+        self._sensors_by_key[CONSUMPTION_LIFETIME_KEY] = sensors
+        return True
+
+    def _sensors_changed(self) -> None:
+        self._sensor_list = None
+        if self._session_ready:
+            self._spawn(self._push())
+
+    def _hold_missing(self, key: str, value: Dict[str, Any], now: float) -> bool:
+        """Whether to keep the last value of a reading the box drops briefly.
+
+        A reading that had a value keeps it for ``missing_grace`` seconds
+        while the box reports it as not available; a timer then marks it
+        unavailable unless a valid value came in between.
+        """
+        if value.get("status", "available") == "available":
+            self._end_missing_hold(key)
+            return False
+        previous = self._sensors_by_key.get(key)
+        if not previous or not all(s.get("available", True) for s in previous):
+            return False  # no value to hold, or already shown as unavailable
+        since = self._missing_since.setdefault(key, now)
+        if now - since >= self.missing_grace:
+            self._end_missing_hold(key)
+            return False
+        if key not in self._missing_timers:
+            _LOGGER.debug("[Enpal API] %s not available (%s), keeping the last value for %.0f s",
+                          key, value.get("status"), self.missing_grace)
+            loop = asyncio.get_running_loop()
+            self._missing_timers[key] = loop.call_later(
+                self.missing_grace - (now - since), self._missing_hold_expired, key)
+        return True
+
+    def _end_missing_hold(self, key: str) -> None:
+        self._missing_since.pop(key, None)
+        timer = self._missing_timers.pop(key, None)
+        if timer is not None:
+            timer.cancel()
+
+    def _missing_hold_expired(self, key: str) -> None:
+        self._missing_timers.pop(key, None)
+        if key not in self._missing_since:
+            return
+        value = self._raw.get(key)
+        if value is None or value.get("status", "available") == "available":
+            self._missing_since.pop(key, None)
+            return
+        # Still not available after the grace period: show it.
+        self._missing_since.pop(key, None)
+        sensors = api_value_to_sensors(value, self.excluded_groups, self._sensors_by_key.get(key))
+        if sensors:
+            _LOGGER.debug("[Enpal API] %s still not available after %.0f s",
+                          key, self.missing_grace)
+            self._sensors_by_key[key] = sensors
+            self._update_calculated_consumption()
+            self._sensors_changed()
 
     def _on_response(self, message_type: str, message: Dict[str, Any]) -> None:
         entry = self._pending.get(message.get("corrId"))

@@ -4,6 +4,7 @@ The box is asked over its PSK status endpoint; the repair flow sets up the
 key with the shared PSK steps and switches the data source.
 """
 
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -37,6 +38,7 @@ from custom_components.enpal_webparser.repairs import (
 )
 
 from .enpal_api_mock import MockEnpalBox
+from .test_enpal_api_flow import window_check
 
 PSK = bytes(range(32))
 TRANSLATIONS = Path(__file__).parent.parent / "translations"
@@ -260,6 +262,7 @@ def _flow(entry):
     flow = EnpalApiAvailableRepairFlow(entry.entry_id if entry else "gone", "9.1.0")
     flow.hass = MagicMock()
     flow.hass.config_entries.async_get_entry = Mock(return_value=entry)
+    flow.hass.async_create_task = lambda coro, *args, **kwargs: asyncio.create_task(coro)
     return flow
 
 
@@ -341,7 +344,8 @@ async def test_enrolment_through_the_flow(session):
     async with MockEnpalBox(psk=None, enrol_window=300) as box:
         flow = _flow(_entry(host=box.host))
         await flow.async_step_confirm({})
-        result = await flow.async_step_api_psk_enrol({})
+        # The real FlowHandler builds the progress results here.
+        result = await window_check(flow)
         assert result["step_id"] == "api_psk_enrol_confirm"
         result = await flow.async_step_api_psk_enrol_confirm({})
         assert result["step_id"] == "api_psk_show"

@@ -35,7 +35,7 @@ Eine Home Assistant Integration für Enpal Solaranlagen. Sie liest die Daten lok
 
 ## 📋 Voraussetzungen
 
-- Home Assistant 2024.3.0 oder neuer
+- Home Assistant 2024.8.0 oder neuer
 - Enpal Box im selben Netzwerk wie Home Assistant
 - Die Box muss lokal erreichbar sein. Zum Prüfen `http://<IP-der-Enpal-Box>` im Browser öffnen. Erscheint eine Seite der Box ("Smart Energy Manager" oder "Device Messages"), passt alles. Boxen mit Enpal API funktionieren auch ohne diese Seite.
 

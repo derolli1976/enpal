@@ -1,10 +1,22 @@
-# 3.4.0b3 - Beta: Enpal API als neue Datenquelle
+# 3.4.0b4 - Beta: Enpal API als neue Datenquelle
 
-Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 und 3.4.0b2.
+Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b3.
 
 > ⚠️ **Voraussetzung:** Die Enpal Box braucht eine Firmware, die die Schnittstelle bereits anbietet. Auf älterer Firmware bleibt alles beim Alten: Die automatische Erkennung wählt dann WebSocket oder HTML, und es erscheint kein Hinweis.
 
+> ⚠️ **Neue Mindestversion: Home Assistant 2024.8.0.**
+
 ---
+
+## 🆕 Neu in b4
+
+Ergebnisse des ersten Tests an einer echten Box:
+
+- **Warten auf die Box beim Schlüsselabruf:** Nach dem Einschalten antwortet die Box schon auf Ping, ihr Webserver und die Schnittstelle kommen aber erst später. Wer zu früh bestätigte, bekam "Die Enpal Box ist nicht erreichbar", und erneutes Bestätigen half nicht. Jetzt zeigt der Assistent nach dem Bestätigen eine Fortschrittsanzeige und wartet bis zu 1,5 Minuten auf die Box. Sobald das Einrichtungsfenster offen ist, geht es von selbst weiter. Ist die Box erreichbar, das Fenster aber zu, kommt die Meldung schon nach etwa 20 Sekunden.
+- **Kurze Aussetzer überbrückt:** Meldet die Box einen Wert kurz als fehlend, behält die Entität bis zu 60 Sekunden den letzten Wert. Erst danach wird sie `unavailable`. Anlass: Die Box verwirft den Zähler für den Netzbezug bei höherem Bezug immer wieder für einige Sekunden, die Entität flackerte deshalb.
+- **Gesamtverbrauch berechnet:** Bei Anlagen mit Huawei-Wechselrichter liefert die Box den Gesamtverbrauch (`Energy.Consumption.Total.Lifetime`) nicht. Die Integration berechnet ihn jetzt wie die Weboberfläche der Box: Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung. Er landet in der bisherigen Entität, das Energy Dashboard läuft weiter. Der Zähler sinkt nie, auch wenn die einzelnen Werte zeitversetzt ankommen oder die Box zwischendurch für einzelne Pakete doch einen eigenen Wert schickt.
+- **Klarere Meldungen:** "Box nicht erreichbar" und "Einrichtungsfenster nicht offen" sagen jetzt, dass man nach dem Hochfahren der Box kurz warten und erneut bestätigen kann. Fällt die Box im letzten Schritt weg, kehrt der Assistent zur Prüfung des Fensters zurück, statt "0:00" Restzeit anzuzeigen.
+- **Test-Werkzeug:** `capture` schreibt zu jedem Eintrag die Uhrzeit, für längere Mitschnitte.
 
 ## ✨ Neu: Datenquelle "Enpal API"
 
@@ -12,7 +24,7 @@ Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als D
 - **Verschlüsselt:** Die Verbindung ist verschlüsselt und mit einem Schlüssel (PSK) geschützt, den die Box erzeugt.
 - **Gleiche Entity-IDs:** Werte landen in denselben Entitäten wie im WebSocket-Modus (Firmware 8.51). Historie, Statistiken, Energy Dashboard und Automationen bleiben erhalten. Das ist per Test gegen die vorhandenen Mitschnitte abgesichert (Entity-ID, Einheit, Geräteklasse und State-Class).
 - **Alle Werte:** Die Schnittstelle liefert alle Werte der Box, auch die, die auf der Weboberfläche hinter "Show unsupported/internal values" liegen.
-- **Keine Ersatzwerte:** Wird ein Wert an der Box nicht mehr verfügbar, meldet die Box das, und die Entität wird `unavailable`. Das gilt auch für Werte, die die Box als nicht unterstützt oder nicht zutreffend meldet. Es wird keine 0 geschrieben, damit entstehen keine Phantom-Spitzen im Energy Dashboard.
+- **Keine Ersatzwerte:** Wird ein Wert an der Box nicht mehr verfügbar, meldet die Box das, und die Entität wird nach 60 Sekunden ohne neuen Wert `unavailable`. Das gilt auch für Werte, die die Box als nicht unterstützt oder nicht zutreffend meldet. Es wird keine 0 geschrieben, damit entstehen keine Phantom-Spitzen im Energy Dashboard.
 - **Wallbox:** Start, Stopp und Lademodus laufen über dieselbe Verbindung. Lehnt die Box einen Befehl ab, erscheint eine Fehlermeldung in der Oberfläche. Kommt eine angenommene Änderung nicht innerhalb von 60 Sekunden im Datenstrom an, steht eine Warnung im Log. Schalter, Auswahl, Buttons und Status-Sensoren behalten ihre IDs.
 - **Neue und weggefallene Messwerte:** Beim Start vergleicht die Integration die Liste der angebotenen Werte mit dem letzten Start und schreibt Änderungen ins Log (Info-Level).
 
@@ -28,7 +40,7 @@ Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als D
 
 Bei der Einrichtung "Automatisch erkennen" oder "Enpal API" wählen, in den Optionen ebenso, oder den Hinweis unter Reparaturen öffnen. Danach:
 
-1. **Neuen Schlüssel von der Box holen:** Enpal Box über die eingebaute Sicherung 5 bis 10 Minuten ausschalten, wieder einschalten und innerhalb von 10 Minuten im Assistenten fortfahren. Der Assistent zeigt an, wie lange das Einrichtungsfenster noch offen ist.
+1. **Neuen Schlüssel von der Box holen:** Enpal Box über die eingebaute Sicherung 5 bis 10 Minuten ausschalten, wieder einschalten und innerhalb von 10 Minuten im Assistenten fortfahren. Ist die Box noch nicht ganz hochgefahren, wartet der Assistent bis zu 1,5 Minuten auf sie. Er zeigt an, wie lange das Einrichtungsfenster noch offen ist.
 2. **Oder vorhandenen Schlüssel eingeben**, z. B. aus evcc oder ioBroker (64 Hex-Zeichen).
 
 Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
@@ -69,7 +81,7 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 
 ## 🧪 Bekannte Einschränkungen der Beta
 
-- Die Abläufe sind gegen einen nachgebauten Server und in Home Assistant 2026.12 getestet. An einer Box mit Entwickler-Firmware sind bisher nur Erkennung und Statusabfrage geprüft. Rückmeldungen von echten Boxen sind sehr willkommen.
+- Die Abläufe sind gegen einen nachgebauten Server und in Home Assistant 2026.12 getestet. An einer Box mit Entwickler-Firmware sind Erkennung, Hinweis unter Reparaturen, Schlüsselabruf und Datenstrom geprüft. Rückmeldungen von weiteren Boxen sind sehr willkommen.
 - Firmware mit dem Kartenlayout vor 8.51 zeigt einige Werte (z. B. Phasenleistungen) in zwei Karten; die Schnittstelle liefert jeden Wert nur einmal. Betroffen sind nur ältere Layouts.
 
 ## 🔄 Kompatibilität
@@ -78,6 +90,7 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 - WebSocket-, HTML- und InfluxDB-Modus unverändert. Bestehende Einträge behalten ihre Datenquelle, die Umstellung auf die Enpal API wird nur angeboten.
 - "Automatisch erkennen" wählt jetzt die Enpal API, wenn die Box sie anbietet
 - Neue Abhängigkeit: `noiseprotocol==0.3.1` (wird von Home Assistant automatisch installiert)
+- **Neue Mindestversion: Home Assistant 2024.8.0** (für die Fortschrittsanzeige beim Schlüsselabruf)
 - Enthält alle Änderungen aus 3.3.0
 
 ## ❤️ Unterstützung

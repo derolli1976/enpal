@@ -47,7 +47,7 @@
       },
       "api_psk_enrol": {
         "title": "Einrichtungsfenster der Enpal Box öffnen",
-        "description": "Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus:\n\n1. Enpal Box über die eingebaute Sicherung ausschalten.\n2. 5 bis 10 Minuten ausgeschaltet lassen.\n3. Wieder einschalten und warten, bis sie hochgefahren ist.\n4. Innerhalb von 10 Minuten hier fortfahren.\n\nBestätige, um zu prüfen, ob das Einrichtungsfenster von {host} offen ist."
+        "description": "Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus:\n\n1. Enpal Box über die eingebaute Sicherung ausschalten.\n2. 5 bis 10 Minuten ausgeschaltet lassen.\n3. Wieder einschalten und warten, bis sie hochgefahren ist.\n4. Innerhalb von 10 Minuten hier fortfahren.\n\nBestätige, um zu prüfen, ob das Einrichtungsfenster von {host} offen ist. Fährt die Box noch hoch, wartet der Dialog bis zu 1,5 Minuten auf sie."
       },
       "api_psk_enrol_confirm": {
         "title": "Neuen Schlüssel anfordern",
@@ -69,6 +69,9 @@
         "description": "Die Enpal Box unter {host} lehnt den gespeicherten Schlüssel ab. Das passiert, wenn ein anderes Programm den Schlüssel erneuert hat oder ein neuer Schlüssel eingerichtet wurde. Richte den Schlüssel neu ein, um fortzufahren."
       }
     },
+    "progress": {
+      "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten)."
+    },
     "error": {
       "invalid_format": "Ungültige URL - sie muss mit http:// beginnen und eine gültige IP-Adresse oder Host enthalten.",
       "unreachable": "Die URL konnte nicht erreicht werden - bitte Verbindung und Adresse prüfen.",
@@ -76,8 +79,8 @@
       "no_devices_found": "Keine Enpal Box in deinem Netzwerk gefunden. Nutze bitte die manuelle Einrichtung.",
       "influx_token_required": "Für die Datenquelle InfluxDB wird ein Zugriffstoken benötigt. Öffne ein Ticket über den Enpal Chatbot in der Enpal App und frage Token und Organisation an. Danach erscheinen die Eingabefelder unten im Formular.",
       "influx_unreachable": "Die InfluxDB der Box ist nicht erreichbar oder Token/Organisation/Bucket sind falsch. Prüfe die Werte und dass die Box eingeschaltet ist.",
-      "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist geschlossen. Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",
-      "cannot_connect": "Die Enpal Box ist nicht erreichbar.",
+      "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist nicht offen. Ist die Box gerade erst hochgefahren, kurz warten und erneut bestätigen. Sonst die Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",
+      "cannot_connect": "Die Enpal Box ist nicht erreichbar. Wurde sie gerade eingeschaltet, 1 bis 2 Minuten warten, bis sie hochgefahren ist, und erneut bestätigen.",
       "api_not_supported": "Die Enpal Box bietet die Enpal API nicht an. Dafür ist eine neuere Firmware nötig.",
       "psk_not_configured": "Auf der Enpal Box ist noch kein Schlüssel eingerichtet. Hole einen neuen Schlüssel von der Box.",
       "psk_auth_failed": "Die Enpal Box hat den Schlüssel abgelehnt. Prüfe den Schlüssel oder hole einen neuen.",
@@ -124,7 +127,7 @@
       },
       "api_psk_enrol": {
         "title": "Einrichtungsfenster der Enpal Box öffnen",
-        "description": "Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus:\n\n1. Enpal Box über die eingebaute Sicherung ausschalten.\n2. 5 bis 10 Minuten ausgeschaltet lassen.\n3. Wieder einschalten und warten, bis sie hochgefahren ist.\n4. Innerhalb von 10 Minuten hier fortfahren.\n\nBestätige, um zu prüfen, ob das Einrichtungsfenster von {host} offen ist."
+        "description": "Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus:\n\n1. Enpal Box über die eingebaute Sicherung ausschalten.\n2. 5 bis 10 Minuten ausgeschaltet lassen.\n3. Wieder einschalten und warten, bis sie hochgefahren ist.\n4. Innerhalb von 10 Minuten hier fortfahren.\n\nBestätige, um zu prüfen, ob das Einrichtungsfenster von {host} offen ist. Fährt die Box noch hoch, wartet der Dialog bis zu 1,5 Minuten auf sie."
       },
       "api_psk_enrol_confirm": {
         "title": "Neuen Schlüssel anfordern",
@@ -149,14 +152,17 @@
         }
       }
     },
+    "progress": {
+      "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten)."
+    },
     "error": {
       "invalid_format": "Ungültige URL - sie muss mit http:// beginnen und eine gültige IP-Adresse oder Host enthalten.",
       "unreachable": "Die URL konnte nicht erreicht werden - bitte Verbindung und Adresse prüfen.",
       "wallbox_unreachable": "Die Wallbox-API ist nicht erreichbar. Stelle sicher, dass das Add-on läuft und erreichbar ist! Test: http://Homeassistant-IP-ADRESSE:36725/wallbox/status",
       "influx_token_required": "Für die Datenquelle InfluxDB wird ein Zugriffstoken benötigt. Öffne ein Ticket über den Enpal Chatbot in der Enpal App und frage Token und Organisation an.",
       "influx_unreachable": "Die InfluxDB der Box ist nicht erreichbar oder Token/Organisation/Bucket sind falsch. Prüfe die Werte und dass die Box eingeschaltet ist.",
-      "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist geschlossen. Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",
-      "cannot_connect": "Die Enpal Box ist nicht erreichbar.",
+      "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist nicht offen. Ist die Box gerade erst hochgefahren, kurz warten und erneut bestätigen. Sonst die Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",
+      "cannot_connect": "Die Enpal Box ist nicht erreichbar. Wurde sie gerade eingeschaltet, 1 bis 2 Minuten warten, bis sie hochgefahren ist, und erneut bestätigen.",
       "api_not_supported": "Die Enpal Box bietet die Enpal API nicht an. Dafür ist eine neuere Firmware nötig.",
       "psk_not_configured": "Auf der Enpal Box ist noch kein Schlüssel eingerichtet. Hole einen neuen Schlüssel von der Box.",
       "psk_auth_failed": "Die Enpal Box hat den Schlüssel abgelehnt. Prüfe den Schlüssel oder hole einen neuen.",
@@ -235,7 +241,7 @@
           },
           "api_psk_enrol": {
             "title": "Einrichtungsfenster der Enpal Box öffnen",
-            "description": "Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus:\n\n1. Enpal Box über die eingebaute Sicherung ausschalten.\n2. 5 bis 10 Minuten ausgeschaltet lassen.\n3. Wieder einschalten und warten, bis sie hochgefahren ist.\n4. Innerhalb von 10 Minuten hier fortfahren.\n\nBestätige, um zu prüfen, ob das Einrichtungsfenster von {host} offen ist."
+            "description": "Die Box gibt einen neuen Schlüssel nur kurz nach einer Stromunterbrechung heraus:\n\n1. Enpal Box über die eingebaute Sicherung ausschalten.\n2. 5 bis 10 Minuten ausgeschaltet lassen.\n3. Wieder einschalten und warten, bis sie hochgefahren ist.\n4. Innerhalb von 10 Minuten hier fortfahren.\n\nBestätige, um zu prüfen, ob das Einrichtungsfenster von {host} offen ist. Fährt die Box noch hoch, wartet der Dialog bis zu 1,5 Minuten auf sie."
           },
           "api_psk_enrol_confirm": {
             "title": "Neuen Schlüssel anfordern",
@@ -253,9 +259,12 @@
             "description": "Der neue Schlüssel ist gespeichert. Kopiere ihn jetzt, falls andere Programme (z. B. evcc, ioBroker) die Enpal API nutzen, sie brauchen ab sofort diesen Schlüssel. Er wird nicht noch einmal angezeigt.\n\n`{psk}`"
           }
         },
+        "progress": {
+          "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten)."
+        },
         "error": {
-          "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist geschlossen. Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",
-          "cannot_connect": "Die Enpal Box ist nicht erreichbar.",
+          "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist nicht offen. Ist die Box gerade erst hochgefahren, kurz warten und erneut bestätigen. Sonst die Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",
+          "cannot_connect": "Die Enpal Box ist nicht erreichbar. Wurde sie gerade eingeschaltet, 1 bis 2 Minuten warten, bis sie hochgefahren ist, und erneut bestätigen.",
           "api_not_supported": "Die Enpal Box bietet die Enpal API nicht an. Dafür ist eine neuere Firmware nötig.",
           "psk_not_configured": "Auf der Enpal Box ist noch kein Schlüssel eingerichtet. Hole einen neuen Schlüssel von der Box.",
           "psk_auth_failed": "Die Enpal Box hat den Schlüssel abgelehnt. Prüfe den Schlüssel oder hole einen neuen.",

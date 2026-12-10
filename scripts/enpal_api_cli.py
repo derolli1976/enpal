@@ -25,6 +25,7 @@ import json
 import os
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import aiohttp
@@ -134,6 +135,7 @@ async def cmd_capture(session, args):
             nonlocal count
             count += 1
             handle.write(json.dumps({"t": round(time.monotonic() - started, 3),
+                                     "ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
                                      "kind": kind, "data": payload}, ensure_ascii=False) + "\n")
             handle.flush()
 
