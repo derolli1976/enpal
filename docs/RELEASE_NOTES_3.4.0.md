@@ -39,6 +39,7 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 - **Einrichtung:** Der Assistent erscheint vollständig in deiner Sprache. "Keines davon" bei der Gerätesuche führt jetzt zur manuellen Eingabe.
 - **Weniger Log-Einträge** und keine Warnungen mehr ab Home Assistant 2026.12.
 - **DC-Energiezähler:** Fehlt die DC-Leistung kurz, zählt der Zähler für die Lücke nichts mehr hinzu.
+- **Schutz vor Zählersprüngen:** Liefert die Box kurzzeitig einen unmöglichen Zählerstand (z. B. 22264 kWh im Tageszähler), bleibt der letzte Wert stehen. Hält der neue Stand 2 Minuten an, wird er übernommen, etwa beim Zurücksetzen der Tageszähler um Mitternacht.
 - **Stabiler beim Neuladen und Entfernen** der Integration.
 
 ## 🧪 Getestet

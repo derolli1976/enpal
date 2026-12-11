@@ -21,11 +21,16 @@ from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, CoordinatorEntity
 from homeassistant.helpers.restore_state import RestoreEntity
 
+from .counter_guard import CONFIRM_SECONDS, CounterJumpGuard
 from .devices import EnpalDeviceEntity
 from .utils import make_id
 from .const import ICON_MAP, STATE_CLASS_OVERRIDES
 
+import logging
 import re
+import time
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _display_name(name: str, group: str) -> str:
@@ -124,7 +129,11 @@ class EnpalBaseSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity, Restor
             if make_id(s.get("name", "")) == self._attr_unique_id:
                 self._sensor = s
                 break
+        self._sensor_updated()
         self.async_write_ha_state()
+
+    def _sensor_updated(self) -> None:
+        """Hook for subclasses, called with the new sensor dict in place."""
 
     async def async_added_to_hass(self):
         await super().async_added_to_hass()
@@ -199,3 +208,33 @@ class EnpalEnergySensor(EnpalBaseSensor):
         sensor_id = self._attr_unique_id
         if sensor_id in STATE_CLASS_OVERRIDES:
             self._attr_state_class = STATE_CLASS_OVERRIDES[sensor_id]
+        # Only counters are guarded; stored energy (battery level) moves freely.
+        self._guard = (CounterJumpGuard(self._attr_native_unit_of_measurement)
+                       if self._attr_state_class == "total_increasing" else None)
+
+    def _sensor_updated(self) -> None:
+        if self._guard is None or not self._sensor.get("available", True):
+            return
+        value = self._sensor.get("value")
+        if value is None:
+            return
+        was_holding = self._guard.holding
+        if not self._guard.update(value, time.monotonic()) and not was_holding:
+            _LOGGER.warning(
+                "[Enpal] %s: implausible jump from %s to %s %s held back; it is "
+                "accepted only if it persists for %d s",
+                self._attr_name, self._guard.accepted, value,
+                self._attr_native_unit_of_measurement or "", CONFIRM_SECONDS)
+
+    @property
+    def native_value(self):
+        if self._guard is not None and self._guard.holding:
+            return self._guard.accepted
+        return super().native_value
+
+    @property
+    def extra_state_attributes(self):
+        attrs = super().extra_state_attributes
+        if self._guard is not None and self._guard.holding:
+            attrs["enpal_held_back_value"] = self._guard.rejected
+        return attrs
