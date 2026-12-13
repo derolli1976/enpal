@@ -25,7 +25,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import DOMAIN, WALLBOX_PENDING_TIMEOUT
+from .const import DEFAULT_INTERVAL, DOMAIN, wallbox_pending_timeout
 from .devices import GROUP_WALLBOX, EnpalDeviceEntity
 from .wallbox_api import WallboxApiClient
 
@@ -43,18 +43,20 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         _LOGGER.error("[Enpal] No wallbox client available, skipping switch setup")
         return
 
-    async_add_entities([EnpalWallboxSwitch(hass, api_client)], True)
+    interval = config_entry.options.get("interval", DEFAULT_INTERVAL)
+    async_add_entities([EnpalWallboxSwitch(hass, api_client, interval)], True)
 
 
 class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):
     _enpal_group = GROUP_WALLBOX
 
-    def __init__(self, hass, api_client: WallboxApiClient):
+    def __init__(self, hass, api_client: WallboxApiClient, interval: int = DEFAULT_INTERVAL):
         """Initialize the wallbox switch.
         
         Args:
             hass: Home Assistant instance
             api_client: Wallbox API client instance
+            interval: Polling interval of the entry in seconds
         """
         self._hass = hass
         self._api_client = api_client
@@ -63,6 +65,7 @@ class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):
         self._is_on = False
         self._pending_state = None
         self._pending_since = 0.0
+        self._pending_timeout = wallbox_pending_timeout(interval)
 
     @property
     def is_on(self):
@@ -97,10 +100,10 @@ class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):
         switch, so this runs at least every 30 seconds.
         """
         if (self._pending_state is not None
-                and time.monotonic() - self._pending_since > WALLBOX_PENDING_TIMEOUT):
+                and time.monotonic() - self._pending_since > self._pending_timeout):
             _LOGGER.warning(
                 "[Enpal] The wallbox status did not confirm charging %s within %d s",
-                "start" if self._pending_state else "stop", WALLBOX_PENDING_TIMEOUT,
+                "start" if self._pending_state else "stop", self._pending_timeout,
             )
             self._pending_state = None
 

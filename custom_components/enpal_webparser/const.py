@@ -100,8 +100,14 @@ WALLBOX_LEGACY_MODE_MAP = {
 
 # Seconds the wallbox switch and mode select show a requested state that the
 # wallbox status does not confirm (e.g. "start" without a car plugged in);
-# after that they show the actual state again.
+# after that they show the actual state again. With a longer polling
+# interval they wait two intervals, the status may only arrive with a poll.
 WALLBOX_PENDING_TIMEOUT = 120
+
+
+def wallbox_pending_timeout(interval: int) -> int:
+    """How long a requested wallbox state is shown without confirmation."""
+    return max(WALLBOX_PENDING_TIMEOUT, 2 * interval)
 
 # --- Wallbox native sources (firmware 8.50) ---
 # Since firmware 8.50 the wallbox charge mode and connection state are exposed

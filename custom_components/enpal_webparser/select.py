@@ -25,7 +25,13 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import DOMAIN, WALLBOX_LEGACY_MODE_MAP, WALLBOX_MODE_MAP, WALLBOX_PENDING_TIMEOUT
+from .const import (
+    DEFAULT_INTERVAL,
+    DOMAIN,
+    WALLBOX_LEGACY_MODE_MAP,
+    WALLBOX_MODE_MAP,
+    wallbox_pending_timeout,
+)
 from .devices import GROUP_WALLBOX, EnpalDeviceEntity
 from .wallbox_api import WallboxApiClient
 
@@ -46,18 +52,20 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         _LOGGER.error("[Enpal] No wallbox client available, skipping select setup")
         return
 
-    async_add_entities([EnpalWallboxModeSelect(hass, api_client)], True)
+    interval = config_entry.options.get("interval", DEFAULT_INTERVAL)
+    async_add_entities([EnpalWallboxModeSelect(hass, api_client, interval)], True)
 
 
 class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
     _enpal_group = GROUP_WALLBOX
 
-    def __init__(self, hass, api_client: WallboxApiClient):
+    def __init__(self, hass, api_client: WallboxApiClient, interval: int = DEFAULT_INTERVAL):
         """Initialize the wallbox mode selector.
         
         Args:
             hass: Home Assistant instance
             api_client: Wallbox API client instance
+            interval: Polling interval of the entry in seconds
         """
         self._hass = hass
         self._api_client = api_client
@@ -67,6 +75,7 @@ class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
         self._current_option = None
         self._pending_change = None
         self._pending_since = 0.0
+        self._pending_timeout = wallbox_pending_timeout(interval)
 
     async def async_added_to_hass(self):
         """Register state change listener when entity is added."""
@@ -93,10 +102,10 @@ class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
         Home Assistant polls the select, so this runs at least every 30 s.
         """
         if (self._pending_change is not None
-                and time.monotonic() - self._pending_since > WALLBOX_PENDING_TIMEOUT):
+                and time.monotonic() - self._pending_since > self._pending_timeout):
             _LOGGER.warning(
                 "[Enpal] The wallbox mode did not change to %s within %d s",
-                self._pending_change, WALLBOX_PENDING_TIMEOUT,
+                self._pending_change, self._pending_timeout,
             )
             self._pending_change = None
 

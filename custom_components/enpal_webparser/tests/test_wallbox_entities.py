@@ -41,8 +41,8 @@ def clock(monkeypatch):
     return now
 
 
-def _switch(hass, api):
-    switch = switch_platform.EnpalWallboxSwitch(hass, api)
+def _switch(hass, api, interval=60):
+    switch = switch_platform.EnpalWallboxSwitch(hass, api, interval)
     switch.async_write_ha_state = Mock()
     return switch
 
@@ -88,6 +88,23 @@ async def test_switch_drops_an_unconfirmed_request(clock, caplog):
     await switch.async_update()
     assert switch.is_on is False
     assert "did not confirm charging start" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_switch_waits_two_intervals_with_slow_polling(clock):
+    """With a 300 s interval the status may only arrive with the next poll."""
+    hass = _hass({STATUS: "connected"})
+    api = SimpleNamespace(call_and_refresh_sensors=AsyncMock(return_value=True))
+    switch = _switch(hass, api, interval=300)
+
+    await switch.async_turn_on()
+    clock["t"] += 200
+    await switch.async_update()
+    assert switch.is_on is True  # still waiting for the next poll
+
+    clock["t"] += 401
+    await switch.async_update()
+    assert switch.is_on is False
 
 
 @pytest.mark.asyncio
