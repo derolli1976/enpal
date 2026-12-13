@@ -1,6 +1,6 @@
-# 3.4.0b6 - Beta: Enpal API als neue Datenquelle
+# 3.4.0b7 - Beta: Enpal API als neue Datenquelle
 
-Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b5.
+Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b6.
 
 > ⚠️ **Voraussetzung:** Die Enpal Box braucht eine Firmware, die die Schnittstelle bereits anbietet. Auf älterer Firmware bleibt alles beim Alten: Die automatische Erkennung wählt dann WebSocket oder HTML, und es erscheint kein Hinweis.
 
@@ -8,7 +8,16 @@ Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als D
 
 ---
 
-## 🆕 Neu in b6
+## 🆕 Neu in b7
+
+Ergebnis des Code-Reviews, zweiter Teil:
+
+- **Kein Hängen bei einer stummen Box (WebSocket-Modus und Wallbox):** Nahm die Box eine Verbindung an, antwortete aber nicht, hingen Einrichtung, Abfragen und Wallbox-Befehle ohne Zeitlimit. Der Verbindungsaufbau bricht jetzt nach 30 Sekunden ab und wird später wiederholt. Im Log steht dann eine Warnung statt eines Fehlers mit Traceback.
+- **Wallbox-Befehle und Statusabfragen nacheinander:** Eine Statusabfrage konnte die Verbindung zur Wallbox-Seite mitten in einem Befehl neu aufbauen, der Befehl schlug dann fehl. Zwei schnelle Befehle konnten sich überschneiden. Jetzt laufen Befehle und Abfragen nacheinander.
+- **Wallbox-Schalter und Moduswahl bleiben nicht hängen:** Bestätigt die Wallbox einen Befehl nicht, etwa "Laden starten" ohne angestecktes Auto, zeigen Schalter und Moduswahl nach 2 Minuten wieder den tatsächlichen Zustand. Bisher blieb der angeforderte Zustand stehen. Außerdem konnte der Schalter nach einem Stopp bis zum nächsten Laden auf "an" bleiben, wenn die Bestätigung schon während des Befehls kam.
+- **Sauberes Beenden:** Wird die Integration im Enpal-API-Modus während des Verbindungsaufbaus entladen oder neu geladen, beendet sie jetzt die Verbindung zur Box. Bisher konnte eine verwaiste Verbindung weiterlaufen und einen der wenigen Verbindungsplätze der Box belegen. Nach dem Entladen baut die Wallbox-Steuerung keine neue Verbindung mehr auf. Fehler in Hintergrundaufgaben stehen im Log.
+
+## 📦 Aus b6
 
 Ergebnis eines Code-Reviews:
 
