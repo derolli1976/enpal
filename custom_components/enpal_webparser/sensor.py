@@ -20,13 +20,10 @@
 from datetime import datetime, timedelta
 import logging
 
-from bs4 import BeautifulSoup
-
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -43,11 +40,7 @@ from .devices import GROUP_INVERTER, GROUP_WALLBOX, EnpalDeviceEntity
 from .entity_factory import build_sensor_entity
 from .last_known_data import MAX_STALE_INTERVALS, STALE_KEY, LastKnownData, mark_stale
 
-from .utils import (
-    firmware_supports_websocket,
-    make_id,
-    parse_enpal_html_sensors
-)
+from .utils import firmware_supports_websocket, make_id
 
 from .api import (
     EnpalApiClient,
@@ -307,12 +300,6 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
 
         api_client.set_data_callback(_on_push_data)
 
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN].setdefault("cumulative_energy_state", {
-        "value": 0.0,
-        "last_updated": datetime.now().isoformat()
-    })
-
     hass.data[DOMAIN]["coordinator"] = coordinator
     hass.data[DOMAIN][entry.entry_id]["coordinator"] = coordinator
 
@@ -479,7 +466,6 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
         self._source_warning_logged = False
         self._fallback_interval_hours = interval_seconds / 3600
         self._last_update_time = None  # Track real elapsed time between updates
-        self._state = self.hass.data[DOMAIN]["cumulative_energy_state"]
         self._value = None
         self._last_updated = None
 

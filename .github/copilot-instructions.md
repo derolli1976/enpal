@@ -31,7 +31,7 @@ This is a Home Assistant custom integration that reads data from local Enpal sol
 - **`wallbox_api.py`**: Centralized API client for all wallbox communication. `WallboxApiClient` clicks the buttons of the Blazor `/wallbox` page and raises `HomeAssistantError` when the page is unreachable or a click fails; `EnpalApiWallboxClient` controls the wallbox over the Enpal API
 - **`api/websocket_client.py`**: Blazor SignalR client. Connect/handshake, ping loop, message read loop. Handles `JS.RenderBatch` pushes incrementally (see below) and exposes `_scrape_and_parse()` as the full-scrape baseline source
 - **`api/render_batch.py`**: Decodes the Blazor RenderBatch binary payload (`parse_render_batch_strings`, `extract_changed_rows`, `is_patchable_value`). Pure functions, defensive: returns `[]` on malformed/empty frames
-- **`api/wallbox_client.py`**, **`api/websocket_parser.py`**, **`api/html_client.py`**, **`api/protocol.py`**, **`api/base.py`**: Blazor button clicks, WebSocket payload parsing, HTTP client, SignalR/MessagePack protocol helpers, shared base
+- **`api/wallbox_client.py`**, **`api/html_client.py`**, **`api/protocol.py`**, **`api/base.py`**: Blazor button clicks, HTTP client, SignalR/MessagePack protocol helpers (loaded standalone by `scripts/sniff_websocket.py`, like `api/render_batch.py`: no relative imports there), shared base
 
 ### WebSocket Incremental RenderBatch Parsing (Firmware 8.50)
 In WebSocket mode the box pushes a binary Blazor RenderBatch on every change (~every 5 s). Instead of re-scraping the full page each time, `websocket_client._on_render_batch` patches a cached baseline incrementally.

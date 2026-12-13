@@ -4,7 +4,7 @@ import json
 import msgpack
 import io
 import logging
-from typing import List, Any, Optional
+from typing import List, Any
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -165,22 +165,3 @@ def decode_messages(data: bytes) -> List[List[Any]]:
             break
     
     return messages
-
-
-def extract_json_from_blazor_data(raw_data: str) -> Optional[str]:
-    """
-    Extract JSON data from Blazor setValue call.
-    
-    Args:
-        raw_data: Raw data string from blazorMonaco.editor.setValue
-        
-    Returns:
-        JSON string if found, None otherwise
-    """
-    try:
-        data_array = json.loads(raw_data)
-        if isinstance(data_array, list) and len(data_array) >= 2:
-            return data_array[1]
-    except json.JSONDecodeError:
-        pass
-    return None

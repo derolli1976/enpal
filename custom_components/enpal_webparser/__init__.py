@@ -124,7 +124,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         platforms.extend(["button", "switch", "select"])
 
     entry_data = {
-        "config": entry.data,
         "platforms": platforms,
         "main_device_id": main_device_id,
     }

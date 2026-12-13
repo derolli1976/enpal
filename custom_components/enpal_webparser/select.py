@@ -17,7 +17,6 @@
 # See README.md for setup and usage instructions.
 #
 
-import asyncio
 import logging
 import time
 
