@@ -93,7 +93,7 @@ WALLBOX_MODE_MAP = {
     "smart": "Smart",
 }
 
-# Legacy mapping for backward compatibility (addon used "fast" for "Full")
+# Charge mode names of other sources: "fast" (Enpal API) means "Full"
 WALLBOX_LEGACY_MODE_MAP = {
     "fast": "full",
 }

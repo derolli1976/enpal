@@ -139,7 +139,7 @@ async def test_disconnected_raises_home_assistant_error():
 
 
 @pytest.mark.asyncio
-async def test_get_status_in_addon_format():
+async def test_get_status_reports_mode_and_status():
     async with _wallbox() as (box, client, wallbox, hass):
         assert await wallbox.get_status() == {
             "success": True, "mode": "solar", "status": "available",

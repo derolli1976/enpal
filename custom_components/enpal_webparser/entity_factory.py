@@ -186,7 +186,7 @@ class EnpalWallboxPowerSensor(EnpalBaseSensor):
         """Whether the wallbox status says for sure that nothing is charging.
 
         A status that is missing, unavailable or unknown (startup, the box
-        or the add-on unreachable) says nothing: the box value stays.
+        unreachable) says nothing: the box value stays.
         """
         status_state = self.hass.states.get(self._WALLBOX_STATUS_ENTITY)
         return status_state is not None and status_state.state not in (

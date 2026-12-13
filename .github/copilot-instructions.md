@@ -7,7 +7,7 @@ This is a Home Assistant custom integration that reads data from local Enpal sol
 
 **Data-source modes** (chosen in the config flow, stored as `data_source` = `html` / `websocket` / `influxdb` / `auto`):
 - **HTML mode (Legacy)**: Periodically scrapes `http://<enpal-box-ip>/deviceMessages` and parses the HTML tables.
-- **WebSocket mode (Firmware 8.50+)**: Connects to the box's Blazor SignalR WebSocket for real-time data and native wallbox control (no add-on required).
+- **WebSocket mode (Firmware 8.50+)**: Connects to the box's Blazor SignalR WebSocket for real-time data and native wallbox control.
 - **InfluxDB mode (Expert, 3.2.0+)**: Polls the box's local InfluxDB 2.x (port 8086, bucket `solar`, org `enpal`; token from Enpal support via the app chatbot). `api/influx_client.py` runs one Flux `last()` query per poll and maps the rows through the same alias/group/unit pipeline, producing identical entity ids. Numeric values only (no wallbox status/mode strings, no serials); wallbox control/status stays on the Blazor client. Never chosen by auto-detect.
 
 **Firmware dependency**: The WebSocket mode, native wallbox control, and the incremental RenderBatch parsing require Enpal firmware **Solar Rel. 8.50** or later (tested with `8.50.1` and `8.51.0` on Huawei and FoxESS systems). On 8.51 the HTTP page only pre-renders "Site Data"; all device rows arrive via WebSocket RenderBatches, and some rows are hidden behind per-card checkboxes the client enables itself. Older firmware keeps working in HTML mode only.
@@ -18,7 +18,7 @@ This is a Home Assistant custom integration that reads data from local Enpal sol
 1. **HTML Scraping** (`utils.py`): Fetches HTML from Enpal box → BeautifulSoup parsing → extracts sensor data from `<div class="card">` elements
 2. **WebSocket / RenderBatch** (`api/websocket_client.py`, `api/render_batch.py`): Blazor SignalR push → incremental binary RenderBatch diff → patches a cached sensor baseline in real time
 3. **Dynamic Entity Creation** (`sensor.py`, `entity_factory.py`): Parsed data → DataUpdateCoordinator → Auto-generated HA sensor entities (created at runtime as new keys appear, values retained when keys disappear)
-4. **Wallbox Control** (`button.py`, `switch.py`, `select.py` + `wallbox_api.py`): Native (Blazor click) in WebSocket mode, or legacy HTTP POST to `localhost:36725/wallbox/*` via the add-on
+4. **Wallbox Control** (`button.py`, `switch.py`, `select.py` + `wallbox_api.py`): Blazor clicks on the `/wallbox` page of the box (firmware 8.50+) in WebSocket, HTML and InfluxDB mode, requests over the Enpal API in Enpal API mode. The legacy add-on (port 36725) is no longer used since 3.4.0b6; `enpal_api_offer.py` only asks whether it still runs, to suggest uninstalling it
 
 ### Critical Files
 - **`utils.py`**: Core parsing logic (`parse_enpal_html_sensors`, `expand_inverter_system_state`). All sensor extraction happens here.
@@ -28,7 +28,7 @@ This is a Home Assistant custom integration that reads data from local Enpal sol
 - **`config_flow.py`**: Multi-step UI configuration with auto-discovery and manual setup options, URL validation, data source selection, wallbox toggle
 - **`discovery.py`**: Network scanning utilities for auto-discovering Enpal boxes on local subnets
 - **`repairs.py`**: HA repair flow. Surfaces a fixable issue when wallbox control is enabled but no wallbox status source could be auto-detected; the flow lets the user pick the raw sensor and writes it to the `wallbox_status_source` option (see below)
-- **`wallbox_api.py`**: Centralized API client for all wallbox communication. Blazor-first (`_control`) with add-on (port 36725) fallback; not coupled to `use_native`
+- **`wallbox_api.py`**: Centralized API client for all wallbox communication. `WallboxApiClient` clicks the buttons of the Blazor `/wallbox` page and raises `HomeAssistantError` when the page is unreachable or a click fails; `EnpalApiWallboxClient` controls the wallbox over the Enpal API
 - **`api/websocket_client.py`**: Blazor SignalR client. Connect/handshake, ping loop, message read loop. Handles `JS.RenderBatch` pushes incrementally (see below) and exposes `_scrape_and_parse()` as the full-scrape baseline source
 - **`api/render_batch.py`**: Decodes the Blazor RenderBatch binary payload (`parse_render_batch_strings`, `extract_changed_rows`, `is_patchable_value`). Pure functions, defensive: returns `[]` on malformed/empty frames
 - **`api/wallbox_client.py`**, **`api/websocket_parser.py`**, **`api/html_client.py`**, **`api/protocol.py`**, **`api/base.py`**: Blazor button clicks, WebSocket payload parsing, HTTP client, SignalR/MessagePack protocol helpers, shared base
@@ -93,8 +93,8 @@ All wallbox API calls use the centralized `WallboxApiClient` class (`wallbox_api
 ```python
 from .wallbox_api import WallboxApiClient
 
-api_client = WallboxApiClient(hass)
-success = await api_client.start_charging()  # Returns True/False
+api_client = WallboxApiClient(hass, enpal_base_url="http://192.168.2.70")
+await api_client.start_charging()  # True, or raises HomeAssistantError
 data = await api_client.get_status()  # Returns dict or None
 
 # For actions that need sensor refresh:
@@ -117,21 +117,18 @@ _LOGGER.info("[Enpal] Your message: %s", variable)  # Always prefix with [Enpal]
 
 ### Coordinator Pattern
 - Sensors use `DataUpdateCoordinator` with a bounded fallback (`last_known_data.py`): a failed update returns the last known values for at most `MAX_STALE_INTERVALS` (3) update intervals after they arrived by poll or push, as copies flagged `stale=True` so the DC energy counter and the counter jump guard ignore them. After that the update raises `UpdateFailed` and the entities become unavailable instead of freezing. An update without any sensor values counts as failed. The wallbox status coordinator uses the same fallback
-- Wallbox has separate coordinator because it polls different endpoint (`localhost:36725/wallbox/status`)
+- Wallbox has a separate coordinator that polls the wallbox client (`/wallbox` page or Enpal API); it only runs when `/deviceMessages` does not carry the wallbox mode/status
 
 ### Platform Loading
 - Base platforms: Always `["sensor"]`
-- Optional platforms: `["button", "switch", "select"]` when wallbox control is enabled (native in WebSocket mode, or via add-on in HTML mode)
+- Optional platforms: `["button", "switch", "select"]` when wallbox control is enabled (needs firmware 8.50+ or the Enpal API; the config flow rejects it on older firmware)
 - Dynamic loading in `__init__.py`: `async_forward_entry_setups(entry, platforms)`
 
 ## Integration Points
 
 ### External Dependencies
 - **BeautifulSoup** (`bs4`): HTML parsing - assumes specific structure with `<div class="card"><h2>GroupName</h2><table><tr><td>Sensor</td><td>Value</td><td>Timestamp</td></tr>`
-- **Wallbox Add-on (Legacy / HTML mode only)**: Separate Home Assistant add-on (not part of this repo) exposes HTTP API on port 36725
-  - Endpoints: `/start`, `/stop`, `/set_eco`, `/set_solar`, `/set_full`, `/status`
-  - This integration only consumes the API, doesn't implement it
-  - In WebSocket mode (Firmware 8.50) the add-on is NOT needed; the integration controls the wallbox natively via Blazor. The add-on should be stopped to avoid duplicate commands.
+- **Wallbox Add-on (removed in 3.4.0b6)**: The separate add-on (HTTP API on port 36725) is no longer used with any data source. A repairs issue (`legacy_wallbox_addon`) asks to uninstall it while it still answers
 
 ### Home Assistant Integration
 - **Config Flow**: Multi-step UI-only configuration (no YAML)

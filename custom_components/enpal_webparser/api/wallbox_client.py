@@ -279,7 +279,7 @@ class WallboxBlazorClient:
         return await self.click_button(mode.lower())
 
     async def get_wallbox_data(self) -> Optional[Dict]:
-        """Return current wallbox status as a dict (compatible with old addon API).
+        """Return current wallbox mode and status as a dict.
 
         Performs a lightweight HTTP GET to /wallbox on every call so that
         external status changes (e.g. via the Enpal app) are picked up

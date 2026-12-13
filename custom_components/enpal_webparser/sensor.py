@@ -363,8 +363,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
         # Firmware 8.50+: charge mode and connection state are exposed directly
         # on /deviceMessages (group "Wallbox"). Prefer those values from the main
-        # coordinator and only fall back to polling the legacy addon when the box
-        # does not expose them.
+        # coordinator and only fall back to polling the wallbox client (the
+        # /wallbox page or the Enpal API) when the box does not expose them.
         mode_source = _find_wallbox_source(
             coordinator.data,
             entry.options.get("wallbox_mode_source"),
@@ -391,7 +391,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                 entities.append(WallboxNativeStatusSensor(coordinator, status_source))
         else:
             _LOGGER.info(
-                "[Enpal] Native wallbox status not found, falling back to addon poll"
+                "[Enpal] Native wallbox status not found, polling the wallbox client"
             )
             # Use shared wallbox client from entry data
             entry_data = hass.data[DOMAIN].get(entry.entry_id, {})
@@ -704,8 +704,8 @@ class WallboxNativeSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
     """Wallbox sensor fed from the main /deviceMessages coordinator.
 
     Firmware 8.50+ exposes the wallbox charge mode and connection state on the
-    deviceMessages page, so they no longer require polling the external addon.
-    The entity reuses the same unique_id/name as the legacy addon-based sensors
+    deviceMessages page, so they do not require polling the wallbox client.
+    The entity reuses the same unique_id/name as the polled wallbox sensors
     so that select/switch/button references (e.g. ``sensor.wallbox_lademodus``)
     keep working unchanged.
     """

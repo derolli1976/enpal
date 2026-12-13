@@ -653,28 +653,63 @@ async def test_api_only_box_preselects_enpal_api(session, monkeypatch):
         await server.close()
 
 
-@pytest.mark.parametrize("source, shown", [
-    ("websocket", True), ("influxdb", True), ("enpal_api", True), ("html", False), ("auto", False),
+# ---------------------------------------------------------------------------
+# Wallbox control needs firmware 8.50+ (/wallbox page) or the Enpal API
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("firmware, accepted", [
+    ("8.46.4", False), ("8.50.1", True), ("8.53.2", True), (None, True),
 ])
-def test_wallbox_addon_hint(source, shown):
-    from custom_components.enpal_webparser.config_flow import get_wallbox_addon_warning
+async def test_options_reject_wallbox_on_old_firmware(monkeypatch, firmware, accepted):
+    from custom_components.enpal_webparser import config_flow
 
-    hass = MagicMock()
-    hass.config.language = "de"
-    text = get_wallbox_addon_warning(hass, {"use_wallbox": True, "data_source": source})
-    assert bool(text) is shown
-    # With the Enpal API the add-on is not needed at all: uninstall it.
-    assert ("deinstalliere" in text) is (source == "enpal_api")
-    assert not get_wallbox_addon_warning(hass, {"use_wallbox": False, "data_source": source})
+    monkeypatch.setattr(config_flow, "validate_enpal_url", AsyncMock(return_value=True))
+    monkeypatch.setattr(config_flow, "get_firmware_version", AsyncMock(return_value=firmware))
+    result, errors = await config_flow.process_user_input(
+        MagicMock(), {"url": "http://192.168.1.50/deviceMessages", "interval": 60,
+                      "data_source": "html", "use_wallbox": True})
+    if accepted:
+        assert errors == {} and result["use_wallbox"] is True
+    else:
+        assert result is None
+        assert errors == {"use_wallbox": "wallbox_firmware_too_old"}
 
 
-def test_wallbox_addon_hint_english():
-    from custom_components.enpal_webparser.config_flow import get_wallbox_addon_warning
+@pytest.mark.asyncio
+async def test_options_without_wallbox_skip_the_firmware_check(monkeypatch):
+    from custom_components.enpal_webparser import config_flow
 
-    hass = MagicMock()
-    hass.config.language = "en"
-    text = get_wallbox_addon_warning(hass, {"use_wallbox": True, "data_source": "enpal_api"})
-    assert "uninstall" in text and "no longer supported" in text
+    firmware = AsyncMock(return_value="8.46.4")
+    monkeypatch.setattr(config_flow, "validate_enpal_url", AsyncMock(return_value=True))
+    monkeypatch.setattr(config_flow, "get_firmware_version", firmware)
+    result, errors = await config_flow.process_user_input(
+        MagicMock(), {"url": "http://192.168.1.50/deviceMessages", "interval": 60,
+                      "data_source": "html", "use_wallbox": False})
+    assert errors == {} and result is not None
+    firmware.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_setup_rejects_wallbox_on_old_firmware(monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "get_firmware_version", AsyncMock(return_value="8.46.4"))
+    flow = _config_flow()
+    flow.hass.config.language = "de"
+    flow._url = "http://192.168.1.50/deviceMessages"
+    result = await flow.async_step_configure(
+        {"interval": 60, "data_source": "html", "use_wallbox": True})
+    assert result["type"] == "form" and result["step_id"] == "configure"
+    assert result["errors"] == {"use_wallbox": "wallbox_firmware_too_old"}
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_wallbox_firmware_error_is_translated(lang):
+    data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+    for section in ("config", "options"):
+        assert "8.50" in data[section]["error"]["wallbox_firmware_too_old"]
+        assert "wallbox_unreachable" not in data[section]["error"]
 
 
 # ---------------------------------------------------------------------------

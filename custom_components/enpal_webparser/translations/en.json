@@ -28,7 +28,7 @@
         "data": {
           "interval": "Polling interval (in seconds) - Intervals below 60 seconds are not recommended!",
           "timeout": "HTTP timeout (in seconds, 10-120) - Increase if sensors frequently become unavailable",
-          "use_wallbox": "Enable Wallbox control (WebSocket mode: direct connection, HTML mode: requires Wallbox add-on)",
+          "use_wallbox": "Enable Wallbox control (needs firmware 8.50 or newer, or the Enpal API)",
           "influx_token": "InfluxDB access token (only for the InfluxDB data source, available from Enpal on request)",
           "influx_org": "InfluxDB organisation (default: enpal)",
           "influx_bucket": "InfluxDB bucket (default: solar)",
@@ -74,7 +74,7 @@
     "error": {
       "invalid_format": "Invalid URL - it must start with http:// and contain a valid IP address or hostname.",
       "unreachable": "The URL could not be reached - please check the connection and address.",
-      "wallbox_unreachable": "The Wallbox API is not reachable. Make sure the add-on is running and accessible! Test: http://Home-Assistant-IP-ADDRESS:36725/wallbox/status",
+      "wallbox_firmware_too_old": "Wallbox control needs firmware 8.50 or newer, or the Enpal API. The firmware of this box is older.",
       "no_devices_found": "No Enpal devices found on your network. Please use manual setup.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation. The input fields then appear at the bottom of the form.",
       "influx_unreachable": "The box's InfluxDB is not reachable or token/organisation/bucket are wrong. Check the values and that the box is powered on.",
@@ -99,12 +99,12 @@
     "step": {
       "init": {
         "title": "Adjust Options",
-        "description": "Here you can configure additional settings\n\n{firmware_warning}\n\n{wallbox_addon_warning}",
+        "description": "Here you can configure additional settings\n\n{firmware_warning}",
         "data": {
           "url": "URL / IP address of the Enpal Box",
           "interval": "Polling interval (in seconds) - Intervals below 60 seconds are not recommended!",
           "timeout": "HTTP timeout (in seconds, 10-120) - Increase if sensors frequently become unavailable",
-          "use_wallbox": "Enable Wallbox control (WebSocket mode: direct connection, HTML mode: requires Wallbox add-on)",
+          "use_wallbox": "Enable Wallbox control (needs firmware 8.50 or newer, or the Enpal API)",
           "wallbox_mode_source": "Wallbox charge mode sensor (firmware 8.50+) - leave on Auto-detect unless the wrong sensor is used",
           "wallbox_status_source": "Wallbox status sensor (firmware 8.50+) - leave on Auto-detect unless the wrong sensor is used",
           "influx_token": "InfluxDB access token (only for the InfluxDB data source, available from Enpal on request)",
@@ -156,7 +156,7 @@
     "error": {
       "invalid_format": "Invalid URL - it must start with http:// and contain a valid IP address or hostname.",
       "unreachable": "The URL could not be reached - please check the connection and address.",
-      "wallbox_unreachable": "The Wallbox API is not reachable. Make sure the add-on is running and accessible! Test: http://Home-Assistant-IP-ADDRESS:36725/wallbox/status",
+      "wallbox_firmware_too_old": "Wallbox control needs firmware 8.50 or newer, or the Enpal API. The firmware of this box is older.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation.",
       "influx_unreachable": "The box's InfluxDB is not reachable or token/organisation/bucket are wrong. Check the values and that the box is powered on.",
       "enrol_window_closed": "The setup window of the Enpal Box is not open. If the box has just started up, wait a moment and confirm again. Otherwise switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",
@@ -277,7 +277,7 @@
     },
     "legacy_wallbox_addon": {
       "title": "Legacy wallbox add-on no longer needed",
-      "description": "The integration uses the Enpal API and controls the wallbox directly over it. The legacy wallbox add-on (the \"App\") is no longer supported or needed, and it could send commands of its own.\n\nPlease uninstall the add-on. This message disappears once it no longer answers."
+      "description": "The integration controls the wallbox itself, over the Enpal API or the wallbox page of the box, and no longer uses the legacy wallbox add-on (the \"App\"). The add-on is no longer supported, and it could send commands of its own.\n\nPlease uninstall the add-on. This message disappears once it no longer answers."
     }
   },
   "selector": {
