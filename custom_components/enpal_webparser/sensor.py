@@ -243,6 +243,11 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
             # Fetch data using unified interface
             result = await api_client.fetch_data()
             sensors = result['sensors']
+            if not sensors:
+                # A page or query without any value (web server of the box
+                # still starting, empty database window) is no new data
+                # either; storing it would freeze every entity.
+                raise UpdateFailed(f"No sensor values received from {result['source']}")
             
             _LOGGER.debug("[Enpal] Fetched %d sensors from %s", len(sensors), result['source'])
 

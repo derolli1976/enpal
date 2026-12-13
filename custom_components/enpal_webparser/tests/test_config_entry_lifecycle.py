@@ -227,6 +227,32 @@ async def test_unload_does_not_close_another_entry(runtime):
 
 
 @pytest.mark.asyncio
+async def test_update_without_values_counts_as_failed(runtime):
+    """An empty page or query must not replace the values (entities would freeze)."""
+    assert await integration.async_setup_entry(runtime.hass, runtime.entry)
+    entry_data = runtime.hass.data[DOMAIN][runtime.entry.entry_id]
+    coordinator = entry_data["coordinator"]
+
+    async def empty_fetch():
+        return {"sensors": [], "source": "websocket"}
+
+    entry_data["api_client"].fetch_data = empty_fetch
+    stale = await coordinator.update_method()
+    assert [(s["value"], s["stale"]) for s in stale] == [(100.0, True)]
+
+
+@pytest.mark.asyncio
+async def test_first_update_without_values_retries_setup(runtime, monkeypatch):
+    async def empty_fetch(self):
+        return {"sensors": [], "source": "websocket"}
+
+    monkeypatch.setattr(runtime.new_client, "fetch_data", empty_fetch)
+    with pytest.raises(ConfigEntryNotReady, match="No sensor values"):
+        await integration.async_setup_entry(runtime.hass, runtime.entry)
+    runtime.hass.config_entries.async_forward_entry_setups.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_setup_does_not_log_the_influx_token(runtime, caplog):
     runtime.entry.options["influx_token"] = "secret-influx-token"
     caplog.set_level(logging.DEBUG, logger="custom_components.enpal_webparser")
