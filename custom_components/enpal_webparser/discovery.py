@@ -23,12 +23,7 @@ import ipaddress
 import logging
 from typing import List, Optional
 
-try:
-    import psutil
-    HAS_PSUTIL = True
-except ImportError:
-    HAS_PSUTIL = False
-
+from homeassistant.components import network
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -38,44 +33,30 @@ _LOGGER = logging.getLogger(__name__)
 DEVICE_MESSAGES_PATH = "/deviceMessages"
 
 
-def get_local_subnets() -> List[ipaddress.IPv4Network]:
-    """Get all local network subnets from the host machine.
-    
-    Uses psutil if available for cross-platform network detection.
-    Only returns 192.168.x.x subnets (consumer/home networks).
-    
-    Returns:
-        List of IPv4Network objects representing local 192.168.x.x subnets
+async def async_get_local_subnets(hass: HomeAssistant) -> List[ipaddress.IPv4Network]:
+    """Local 192.168.x.x subnets of the host, from Home Assistant's network adapters.
+
+    Every adapter counts (also disabled ones), only 192.168.x.x networks are
+    scanned (consumer/home networks).
     """
-    subnets = []
-    
-    if HAS_PSUTIL:
-        # Use psutil for reliable cross-platform network detection
-        try:
-            for iface, snics in psutil.net_if_addrs().items():
-                for snic in snics:
-                    # Check for IPv4 addresses
-                    if snic.family.name == 'AF_INET' and not snic.address.startswith("127."):
-                        try:
-                            # Create network from IP and netmask
-                            network = ipaddress.ip_network(
-                                f"{snic.address}/{snic.netmask}", 
-                                strict=False
-                            )
-                            
-                            # Only include 192.168.x.x subnets (consumer/home networks)
-                            if network.network_address.packed[0:2] == b'\xc0\xa8':  # 192.168 in bytes
-                                if network not in subnets:
-                                    subnets.append(network)
-                                    _LOGGER.info("[Enpal] Detected subnet: %s (interface: %s)", network, iface)
-                            else:
-                                _LOGGER.debug("[Enpal] Skipping non-192.168.x.x subnet: %s", network)
-                        except ValueError as e:
-                            _LOGGER.debug("[Enpal] Invalid network %s/%s: %s", snic.address, snic.netmask, e)
-        except Exception as e:
-            _LOGGER.warning("[Enpal] psutil subnet detection failed: %s", e)
-    else:
-        _LOGGER.warning("[Enpal] psutil not available, using fallback detection")
+    subnets: List[ipaddress.IPv4Network] = []
+
+    for adapter in await network.async_get_adapters(hass):
+        for ipv4 in adapter.get("ipv4", []):
+            address, prefix = ipv4.get("address"), ipv4.get("network_prefix")
+            if not address or prefix is None or address.startswith("127."):
+                continue
+            try:
+                subnet = ipaddress.ip_network(f"{address}/{prefix}", strict=False)
+            except ValueError as e:
+                _LOGGER.debug("[Enpal] Invalid network %s/%s: %s", address, prefix, e)
+                continue
+            if subnet.network_address.packed[0:2] != b'\xc0\xa8':  # 192.168
+                _LOGGER.debug("[Enpal] Skipping non-192.168.x.x subnet: %s", subnet)
+            elif subnet not in subnets:
+                subnets.append(subnet)
+                _LOGGER.info("[Enpal] Detected subnet: %s (interface: %s)",
+                             subnet, adapter.get("name"))
     
     # Fallback if no subnets found
     if not subnets:
@@ -174,7 +155,7 @@ async def discover_enpal_devices(hass: HomeAssistant, progress_callback=None, ma
     """
     _LOGGER.info("[Enpal] Starting Enpal device discovery")
     
-    subnets = get_local_subnets()
+    subnets = await async_get_local_subnets(hass)
     if not subnets:
         _LOGGER.warning("[Enpal] No subnets found for discovery")
         return []
@@ -268,7 +249,7 @@ async def quick_discover_enpal_devices(hass: HomeAssistant) -> List[str]:
     common_host_numbers = [1, 2, 10, 20, 50, 100, 150, 200, 250, 254]
     
     check_ips = []
-    subnets = get_local_subnets()
+    subnets = await async_get_local_subnets(hass)
     
     for subnet in subnets:
         # For each subnet, try common host numbers

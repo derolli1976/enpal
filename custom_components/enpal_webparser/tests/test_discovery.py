@@ -20,37 +20,47 @@ import ipaddress
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
+from custom_components.enpal_webparser import discovery
 from custom_components.enpal_webparser.discovery import (
-    get_local_subnets,
+    async_get_local_subnets,
     check_enpal_device,
 )
 
 
-def test_get_local_subnets_basic():
-    """Test that get_local_subnets returns valid IPv4Network objects."""
-    subnets = get_local_subnets()
-    
-    assert isinstance(subnets, list)
-    
-    # Should return at least one subnet (or fallback)
-    assert len(subnets) > 0
-    
-    # All results should be IPv4Network objects
-    for subnet in subnets:
-        assert isinstance(subnet, ipaddress.IPv4Network)
-        
-        # Should be a valid CIDR subnet (not just single IP)
-        assert subnet.prefixlen >= 8  # At least /8
-        assert subnet.prefixlen <= 30  # At most /30
+def _adapter(name, *addresses, enabled=True):
+    return {
+        "name": name, "enabled": enabled, "auto": enabled, "default": False,
+        "index": None, "ipv6": [],
+        "ipv4": [{"address": a, "network_prefix": p} for a, p in addresses],
+    }
 
 
-def test_get_local_subnets_excludes_localhost():
-    """Test that localhost (127.x.x.x) is excluded from subnets."""
-    subnets = get_local_subnets()
-    
-    for subnet in subnets:
-        # No subnet should be in the 127.0.0.0/8 range
-        assert not subnet.overlaps(ipaddress.IPv4Network("127.0.0.0/8"))
+@pytest.mark.asyncio
+async def test_subnets_come_from_home_assistant_network_adapters(monkeypatch):
+    adapters = [
+        _adapter("lo", ("127.0.0.1", 8)),
+        _adapter("eth0", ("192.168.178.20", 24)),
+        _adapter("docker0", ("172.17.0.1", 16)),
+        _adapter("wlan0", ("192.168.2.5", 24), enabled=False),
+        _adapter("eth0:1", ("192.168.178.21", 24)),  # same network again
+    ]
+    monkeypatch.setattr(discovery.network, "async_get_adapters", AsyncMock(return_value=adapters))
+
+    subnets = await async_get_local_subnets(MagicMock())
+    assert subnets == [
+        ipaddress.IPv4Network("192.168.178.0/24"),
+        ipaddress.IPv4Network("192.168.2.0/24"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_subnets_fall_back_without_a_home_network(monkeypatch):
+    adapters = [_adapter("lo", ("127.0.0.1", 8)), _adapter("eth0", ("10.0.0.5", 8))]
+    monkeypatch.setattr(discovery.network, "async_get_adapters", AsyncMock(return_value=adapters))
+
+    assert await async_get_local_subnets(MagicMock()) == [
+        ipaddress.IPv4Network("192.168.1.0/24")
+    ]
 
 
 @pytest.mark.asyncio
