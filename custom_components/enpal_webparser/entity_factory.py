@@ -18,6 +18,7 @@
 #
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, CoordinatorEntity
 from homeassistant.helpers.restore_state import RestoreEntity
 
@@ -181,19 +182,27 @@ class EnpalWallboxPowerSensor(EnpalBaseSensor):
 
     _WALLBOX_STATUS_ENTITY = "sensor.wallbox_status"
 
+    def _known_not_charging(self) -> bool:
+        """Whether the wallbox status says for sure that nothing is charging.
+
+        A status that is missing, unavailable or unknown (startup, the box
+        or the add-on unreachable) says nothing: the box value stays.
+        """
+        status_state = self.hass.states.get(self._WALLBOX_STATUS_ENTITY)
+        return status_state is not None and status_state.state not in (
+            "charging", STATE_UNAVAILABLE, STATE_UNKNOWN,
+        )
+
     @property
     def native_value(self):
-        raw = self._sensor.get("value")
-        status_state = self.hass.states.get(self._WALLBOX_STATUS_ENTITY)
-        if status_state is not None and status_state.state != "charging":
+        if self._known_not_charging():
             return 0
-        return raw
+        return self._sensor.get("value")
 
     @property
     def extra_state_attributes(self):
         attrs = super().extra_state_attributes
-        status_state = self.hass.states.get(self._WALLBOX_STATUS_ENTITY)
-        if status_state is not None and status_state.state != "charging":
+        if self._known_not_charging():
             attrs["enpal_raw_value"] = self._sensor.get("value")
             attrs["enpal_zero_reason"] = "wallbox not charging"
         return attrs
