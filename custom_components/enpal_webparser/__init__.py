@@ -165,7 +165,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     hass.data[DOMAIN][entry.entry_id] = entry_data
 
-    _LOGGER.debug("[Enpal] Entry options: %s", entry.options)
     _LOGGER.info("[Enpal] Setting up platforms for entry: %s", platforms)
 
     # Validate the first fetch before HA registers any platform.

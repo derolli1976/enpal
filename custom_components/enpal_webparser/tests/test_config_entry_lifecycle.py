@@ -1,6 +1,7 @@
 """Regression tests for failed setup, retry, cancellation, and unloading."""
 
 import asyncio
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -223,6 +224,15 @@ async def test_unload_does_not_close_another_entry(runtime):
     other_coordinator.async_shutdown.assert_not_awaited()
     assert domain_data["coordinator"] is other_coordinator
     assert "another-entry" in domain_data
+
+
+@pytest.mark.asyncio
+async def test_setup_does_not_log_the_influx_token(runtime, caplog):
+    runtime.entry.options["influx_token"] = "secret-influx-token"
+    caplog.set_level(logging.DEBUG, logger="custom_components.enpal_webparser")
+
+    assert await integration.async_setup_entry(runtime.hass, runtime.entry)
+    assert "secret-influx-token" not in caplog.text
 
 
 @pytest.mark.asyncio
