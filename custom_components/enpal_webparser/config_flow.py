@@ -52,7 +52,6 @@ from .const import (
     CONF_PSK,
     DATA_SOURCE_ENPAL_API,
     DEFAULT_INTERVAL,
-    DEFAULT_TIMEOUT,
     DEFAULT_URL,
     DEFAULT_USE_WALLBOX,
     DOMAIN,
@@ -211,7 +210,6 @@ def get_configure_step_schema(config: dict[str, Any]) -> vol.Schema:
     """
     schema: dict[Any, Any] = {
         vol.Required("interval", default=cast(Any, config["interval"])): int,
-        vol.Required("timeout", default=cast(Any, config["timeout"])): vol.All(int, vol.Range(min=10, max=120)),
         vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
         vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
             DATA_SOURCES, "data_source"
@@ -293,7 +291,6 @@ def get_default_config(options: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "url": src.get("url", DEFAULT_URL),
         "interval": src.get("interval", DEFAULT_INTERVAL),
-        "timeout": src.get("timeout", DEFAULT_TIMEOUT),
         "use_wallbox": src.get("use_wallbox", DEFAULT_USE_WALLBOX),
         "data_source": src.get("data_source", "auto"),  # auto, websocket, html, influxdb
         "wallbox_mode_source": src.get("wallbox_mode_source", "auto"),
@@ -416,7 +413,6 @@ def get_form_schema(
     schema: dict[Any, Any] = {
         vol.Required("url", default=cast(Any, config["url"])): str,
         vol.Required("interval", default=cast(Any, config["interval"])): int,
-        vol.Required("timeout", default=cast(Any, config["timeout"])): vol.All(int, vol.Range(min=10, max=120)),
         vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
         vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
             DATA_SOURCES, "data_source"
@@ -506,7 +502,6 @@ async def process_user_input(hass, user_input: dict[str, Any]) -> tuple[dict[str
     return {
         "url": url_checked,
         "interval": user_input["interval"],
-        "timeout": user_input.get("timeout", DEFAULT_TIMEOUT),
         "use_wallbox": user_input.get("use_wallbox", False),
         "data_source": data_source,
         "wallbox_mode_source": user_input.get("wallbox_mode_source", "auto"),
@@ -523,7 +518,6 @@ def build_entry_options(url: str, user_input: dict[str, Any], data_source: str) 
     return {
         "url": url,
         "interval": user_input["interval"],
-        "timeout": user_input.get("timeout", DEFAULT_TIMEOUT),
         "use_wallbox": user_input.get("use_wallbox", False),
         "data_source": data_source,
         "influx_token": user_input.get("influx_token", ""),
@@ -760,7 +754,6 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         config = {
             "url": getattr(self, "_url", DEFAULT_URL),
             "interval": DEFAULT_INTERVAL,
-            "timeout": DEFAULT_TIMEOUT,
             "use_wallbox": DEFAULT_USE_WALLBOX,
             # "auto" tries the Enpal API first; preselect the API itself when
             # it is the only interface the box offers.

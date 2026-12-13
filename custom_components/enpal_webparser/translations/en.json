@@ -27,7 +27,6 @@
         "description": "Configure settings for device at: {url}\n\n{firmware_warning}",
         "data": {
           "interval": "Polling interval (in seconds) - Intervals below 60 seconds are not recommended!",
-          "timeout": "HTTP timeout (in seconds, 10-120) - Increase if sensors frequently become unavailable",
           "use_wallbox": "Enable Wallbox control (needs firmware 8.50 or newer, or the Enpal API)",
           "influx_token": "InfluxDB access token (only for the InfluxDB data source, available from Enpal on request)",
           "influx_org": "InfluxDB organisation (default: enpal)",
@@ -103,7 +102,6 @@
         "data": {
           "url": "URL / IP address of the Enpal Box",
           "interval": "Polling interval (in seconds) - Intervals below 60 seconds are not recommended!",
-          "timeout": "HTTP timeout (in seconds, 10-120) - Increase if sensors frequently become unavailable",
           "use_wallbox": "Enable Wallbox control (needs firmware 8.50 or newer, or the Enpal API)",
           "wallbox_mode_source": "Wallbox charge mode sensor (firmware 8.50+) - leave on Auto-detect unless the wrong sensor is used",
           "wallbox_status_source": "Wallbox status sensor (firmware 8.50+) - leave on Auto-detect unless the wrong sensor is used",

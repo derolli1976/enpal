@@ -52,7 +52,6 @@ from .api import (
 
 from .const import (
     DEFAULT_INTERVAL,
-    DEFAULT_TIMEOUT,
     DATA_SOURCE_ENPAL_API,
     DEFAULT_URL,
     DOMAIN,
@@ -171,7 +170,6 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
 
     url = entry.options.get("url", DEFAULT_URL)
     interval = entry.options.get("interval", DEFAULT_INTERVAL)
-    timeout = entry.options.get("timeout", DEFAULT_TIMEOUT)
     data_source = entry.options.get("data_source", "html")  # Default to HTML for backward compatibility
     
     _LOGGER.info("[Enpal] Configuration - URL: %s, Interval: %s, Data Source: %s",

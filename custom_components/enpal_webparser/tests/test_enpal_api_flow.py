@@ -704,6 +704,20 @@ async def test_setup_rejects_wallbox_on_old_firmware(monkeypatch):
     assert result["errors"] == {"use_wallbox": "wallbox_firmware_too_old"}
 
 
+def test_forms_have_no_timeout_field():
+    """The HTTP timeout option never had an effect and is gone."""
+    from custom_components.enpal_webparser.config_flow import (
+        get_configure_step_schema,
+        get_default_config,
+        get_form_schema,
+    )
+
+    config = get_default_config({"url": "http://192.168.1.50/deviceMessages", "timeout": 60})
+    assert "timeout" not in config
+    for schema in (get_configure_step_schema(config), get_form_schema(config)):
+        assert "timeout" not in {str(key) for key in schema.schema}
+
+
 @pytest.mark.parametrize("lang", ["en", "de"])
 def test_wallbox_firmware_error_is_translated(lang):
     data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
