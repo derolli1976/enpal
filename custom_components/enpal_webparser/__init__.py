@@ -69,11 +69,18 @@ async def _async_start_enpal_api(hass: HomeAssistant, entry: ConfigEntry):
         psk,
         on_keys=make_key_tracker(hass, entry.entry_id),
     )
-    connected = await client.connect()
-    if not connected:
-        connected = await client.wait_until_settled(
-            max_auth_failures=2, timeout=15
-        )
+    try:
+        connected = await client.connect()
+        if not connected:
+            connected = await client.wait_until_settled(
+                max_auth_failures=2, timeout=15
+            )
+    except BaseException:
+        # Setup cancelled (entry unloaded or reloaded meanwhile) or failed:
+        # stop the runner, it would keep reconnecting and hold one of the
+        # few sessions the box allows.
+        await client.close()
+        raise
     if not connected:
         error = client.last_error
         await client.close()

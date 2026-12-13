@@ -294,3 +294,46 @@ async def test_short_outage_keeps_flagged_values_then_fails(runtime, monkeypatch
     clock["t"] = 1290
     with pytest.raises(UpdateFailed, match="no new data for 190 s"):
         await coordinator.update_method()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["cancelled", "error"])
+async def test_enpal_api_client_is_closed_when_the_start_fails(monkeypatch, failure):
+    """A cancelled or failed setup must not leave the reconnecting runner behind."""
+    from custom_components.enpal_webparser import enpal_api_keys
+    from custom_components.enpal_webparser.api import enpal_api_client
+
+    started = asyncio.Event()
+    closed = []
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def connect(self):
+            started.set()
+            if failure == "error":
+                raise RuntimeError("boom")
+            await asyncio.Event().wait()  # the box never completes the snapshot
+
+        async def close(self):
+            closed.append(True)
+
+    monkeypatch.setattr(enpal_api_client, "EnpalLocalApiClient", FakeClient)
+    monkeypatch.setattr(integration, "async_get_clientsession", lambda hass: None)
+    monkeypatch.setattr(enpal_api_keys, "make_key_tracker", lambda hass, entry_id: None)
+    entry = SimpleNamespace(
+        entry_id="e1", data={"psk": "ab" * 32},
+        options={"url": "http://192.168.1.50/deviceMessages"},
+    )
+
+    task = asyncio.create_task(integration._async_start_enpal_api(None, entry))
+    await started.wait()
+    if failure == "cancelled":
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    else:
+        with pytest.raises(RuntimeError, match="boom"):
+            await task
+    assert closed == [True]

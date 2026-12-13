@@ -2,7 +2,7 @@
 
 Mit 3.4.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware in der nächsten Zeit nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
 
-Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b6 zusammen.
+Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b7 zusammen.
 
 ---
 
@@ -43,7 +43,8 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 - **Box nicht erreichbar:** Antwortet die Box länger als drei Abfrageintervalle nicht (Standard: 3 Minuten), werden die Entitäten `unavailable`, statt alte Werte als aktuell zu zeigen. Der DC-Energiezähler zählt für die Ausfallzeit nichts hinzu.
 - **Keine Gruppenauswahl mehr:** Werte, die du nicht brauchst, deaktivierst du am jeweiligen Gerät (Wechselrichter, Batterie, Wallbox, Wärmepumpe, Stromsensor) oder an der einzelnen Entität.
 - **Wallbox ohne Add-on:** Die Integration steuert die Wallbox in jeder Datenquelle selbst, über die Enpal API oder die Wallbox-Seite der Box. Das alte Wallbox Add-on wird nicht mehr genutzt. Läuft es noch, erinnert dich ein Hinweis unter Reparaturen ans Deinstallieren. Schlägt ein Wallbox-Befehl fehl, zeigt die Oberfläche eine Fehlermeldung.
-- **Wallbox:** Leistung und Ströme zeigen bei unbekanntem Wallbox-Status nicht mehr 0.
+- **Wallbox:** Leistung und Ströme zeigen bei unbekanntem Wallbox-Status nicht mehr 0. Befehle und Statusabfragen laufen nacheinander. Bestätigt die Wallbox einen Befehl nicht, zeigen Schalter und Moduswahl nach 2 Minuten (bei längerem Abfrageintervall nach zwei Intervallen) wieder den tatsächlichen Zustand.
+- **Kein Hängen bei einer stummen Box:** Antwortet die Box beim Verbindungsaufbau nicht, bricht die Integration nach 30 Sekunden ab, statt hängen zu bleiben.
 - **Debug-Log:** Der InfluxDB-Token steht nicht mehr im Log.
 - **Stabiler beim Neuladen und Entfernen** der Integration.
 

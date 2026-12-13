@@ -40,6 +40,9 @@ class WallboxBlazorClient:
     _PING_INTERVAL = 15
     # Max age (seconds) before reconnecting on next operation
     _MAX_CONNECTION_AGE = 300
+    # Upper limit (seconds) for the whole connect sequence: a box that accepts
+    # the connection but never answers must not block a click or a poll.
+    _CONNECT_TIMEOUT = 30
 
     def __init__(self, base_url: str):
         self.base_url = base_url.rstrip('/')
@@ -71,79 +74,84 @@ class WallboxBlazorClient:
         await self._cleanup()
 
         try:
-            _LOGGER.info("[Enpal Wallbox] Connecting to %s/wallbox", self.base_url)
+            async with asyncio.timeout(self._CONNECT_TIMEOUT):
+                _LOGGER.info("[Enpal Wallbox] Connecting to %s/wallbox", self.base_url)
 
-            self.session = aiohttp.ClientSession(
-                cookie_jar=aiohttp.CookieJar(),
-                connector=aiohttp.TCPConnector(use_dns_cache=False),
-            )
+                self.session = aiohttp.ClientSession(
+                    cookie_jar=aiohttp.CookieJar(),
+                    connector=aiohttp.TCPConnector(use_dns_cache=False),
+                )
 
-            # Load /wallbox HTML and extract Blazor bootstrap data
-            async with self.session.get(f"{self.base_url}/wallbox") as resp:
-                if resp.status != 200:
-                    raise ValueError(f"HTTP {resp.status} loading /wallbox")
-                html = await resp.text()
-                self.components = extract_blazor_components(html)
-                self.application_state = extract_application_state(html)
+                # Load /wallbox HTML and extract Blazor bootstrap data
+                async with self.session.get(f"{self.base_url}/wallbox") as resp:
+                    if resp.status != 200:
+                        raise ValueError(f"HTTP {resp.status} loading /wallbox")
+                    html = await resp.text()
+                    self.components = extract_blazor_components(html)
+                    self.application_state = extract_application_state(html)
 
-            if not self.components or not self.application_state:
-                raise ValueError("No Blazor components or state found in /wallbox HTML")
+                if not self.components or not self.application_state:
+                    raise ValueError("No Blazor components or state found in /wallbox HTML")
 
-            # Negotiate SignalR
-            async with self.session.post(
-                f"{self.base_url}/_blazor/negotiate?negotiateVersion=1",
-                data="",
-            ) as resp:
-                if resp.status != 200:
-                    raise ValueError(f"HTTP {resp.status} during negotiate")
-                negotiate_data = await resp.json()
-                connection_token = negotiate_data.get('connectionToken')
-                if not connection_token:
-                    raise ValueError("No connectionToken in negotiate response")
+                # Negotiate SignalR
+                async with self.session.post(
+                    f"{self.base_url}/_blazor/negotiate?negotiateVersion=1",
+                    data="",
+                ) as resp:
+                    if resp.status != 200:
+                        raise ValueError(f"HTTP {resp.status} during negotiate")
+                    negotiate_data = await resp.json()
+                    connection_token = negotiate_data.get('connectionToken')
+                    if not connection_token:
+                        raise ValueError("No connectionToken in negotiate response")
 
-            # Open WebSocket
-            host = self.base_url.replace('http://', '').replace('https://', '')
-            ws_url = f"ws://{host}/_blazor?id={connection_token}"
-            self.ws = await self.session.ws_connect(ws_url)
+                # Open WebSocket
+                host = self.base_url.replace('http://', '').replace('https://', '')
+                ws_url = f"ws://{host}/_blazor?id={connection_token}"
+                self.ws = await self.session.ws_connect(ws_url)
 
-            # Blazor handshake
-            await self.ws.send_str('{"protocol":"blazorpack","version":1}\x1e')
-            msg = await self.ws.receive()
-            hs = msg.data if isinstance(msg.data, str) else msg.data.decode('utf-8')
-            if '"error"' in hs.rstrip('\x1e'):
-                raise ValueError(f"Handshake error: {hs}")
+                # Blazor handshake
+                await self.ws.send_str('{"protocol":"blazorpack","version":1}\x1e')
+                msg = await self.ws.receive()
+                hs = msg.data if isinstance(msg.data, str) else msg.data.decode('utf-8')
+                if '"error"' in hs.rstrip('\x1e'):
+                    raise ValueError(f"Handshake error: {hs}")
 
-            # Start background reader
-            self._read_task = asyncio.create_task(self._read_loop())
+                # Start background reader
+                self._read_task = asyncio.create_task(self._read_loop())
 
-            # Initialize Blazor circuit for /wallbox
-            await self._send_start_circuit()
-            await asyncio.sleep(0.3)
-            await self._send_update_root_components()
+                # Initialize Blazor circuit for /wallbox
+                await self._send_start_circuit()
+                await asyncio.sleep(0.3)
+                await self._send_update_root_components()
 
-            # Wait for initial render batches (up to 5 seconds)
-            for _ in range(50):
-                await asyncio.sleep(0.1)
-                if self._button_handlers and self._mode is not None:
-                    break
+                # Wait for initial render batches (up to 5 seconds)
+                for _ in range(50):
+                    await asyncio.sleep(0.1)
+                    if self._button_handlers and self._mode is not None:
+                        break
 
-            if not self._button_handlers:
-                raise ValueError("No button handlers discovered from /wallbox")
+                if not self._button_handlers:
+                    raise ValueError("No button handlers discovered from /wallbox")
 
-            self.connected = True
-            self._connected_at = time.monotonic()
+                self.connected = True
+                self._connected_at = time.monotonic()
 
-            # Start keep-alive ping task
-            self._ping_task = asyncio.create_task(self._ping_loop())
+                # Start keep-alive ping task
+                self._ping_task = asyncio.create_task(self._ping_loop())
 
-            _LOGGER.info(
-                "[Enpal Wallbox] Connected. Mode=%s, Status=%s, Buttons=%s",
-                self._mode, self._status, list(self._button_handlers.keys()),
-            )
-            return True
+                _LOGGER.info(
+                    "[Enpal Wallbox] Connected. Mode=%s, Status=%s, Buttons=%s",
+                    self._mode, self._status, list(self._button_handlers.keys()),
+                )
+                return True
 
         except Exception as e:
-            _LOGGER.error("[Enpal Wallbox] Connection failed: %s", e, exc_info=True)
+            if isinstance(e, TimeoutError):
+                _LOGGER.warning("[Enpal Wallbox] No answer from %s within %d s",
+                                self.base_url, self._CONNECT_TIMEOUT)
+            else:
+                _LOGGER.error("[Enpal Wallbox] Connection failed: %s", e, exc_info=True)
             await self._cleanup()
             return False
 

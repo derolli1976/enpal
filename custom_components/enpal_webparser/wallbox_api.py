@@ -21,6 +21,7 @@
 #
 
 import asyncio
+import functools
 import logging
 from typing import Optional
 
@@ -48,10 +49,20 @@ class WallboxApiClient:
         self._hass = hass
         self._enpal_base_url = enpal_base_url
         self._blazor_client = None
+        # One /wallbox circuit serves clicks and status polls. The lock keeps a
+        # status poll from reconnecting it in the middle of a click, and two
+        # clicks from overlapping. Never hold it across a sensor refresh: that
+        # polls the status and needs the lock itself.
+        self._lock = asyncio.Lock()
+        self._closed = False
 
     async def _ensure_blazor_client(self) -> bool:
-        """Ensure the Blazor client is connected and not stale."""
-        if not self._enpal_base_url:
+        """Ensure the Blazor client is connected and not stale.
+
+        After close() (entry unloaded) no new connection is opened: a late
+        status poll would otherwise leave a session nothing closes.
+        """
+        if self._closed or not self._enpal_base_url:
             return False
 
         from .api.wallbox_client import WallboxBlazorClient
@@ -74,20 +85,21 @@ class WallboxApiClient:
         Raises:
             HomeAssistantError: The page is not reachable or the click failed.
         """
-        if not await self._ensure_blazor_client():
-            _LOGGER.warning(
-                "[Enpal] Wallbox %s failed: the /wallbox page of the box is not reachable",
-                action_name,
-            )
-            raise HomeAssistantError(
-                f"Wallbox {action_name} failed: the wallbox page of the Enpal Box "
-                "is not reachable"
-            )
-        try:
-            succeeded = await blazor_action()
-        except Exception as err:  # noqa: BLE001 - reported to the UI below
-            _LOGGER.warning("[Enpal] Wallbox %s via Blazor raised %s", action_name, err)
-            raise HomeAssistantError(f"Wallbox {action_name} failed: {err}") from err
+        async with self._lock:
+            if not await self._ensure_blazor_client():
+                _LOGGER.warning(
+                    "[Enpal] Wallbox %s failed: the /wallbox page of the box is not reachable",
+                    action_name,
+                )
+                raise HomeAssistantError(
+                    f"Wallbox {action_name} failed: the wallbox page of the Enpal Box "
+                    "is not reachable"
+                )
+            try:
+                succeeded = await blazor_action()
+            except Exception as err:  # noqa: BLE001 - reported to the UI below
+                _LOGGER.warning("[Enpal] Wallbox %s via Blazor raised %s", action_name, err)
+                raise HomeAssistantError(f"Wallbox {action_name} failed: {err}") from err
         if not succeeded:
             _LOGGER.warning("[Enpal] Wallbox %s via Blazor failed", action_name)
             raise HomeAssistantError(f"Wallbox {action_name} failed")
@@ -95,10 +107,12 @@ class WallboxApiClient:
         return True
 
     async def close(self) -> None:
-        """Close the native Blazor client if active."""
-        if self._blazor_client:
-            await self._blazor_client.close()
-            self._blazor_client = None
+        """Close the Blazor client once a running click or poll is done."""
+        self._closed = True
+        async with self._lock:
+            if self._blazor_client:
+                await self._blazor_client.close()
+                self._blazor_client = None
 
     async def start_charging(self) -> bool:
         """Start wallbox charging."""
@@ -136,9 +150,10 @@ class WallboxApiClient:
         Returns:
             Status dict with 'mode' and 'status' keys, or None if failed
         """
-        if not await self._ensure_blazor_client():
-            return None
-        return await self._blazor_client.get_wallbox_data()
+        async with self._lock:
+            if not await self._ensure_blazor_client():
+                return None
+            return await self._blazor_client.get_wallbox_data()
 
     async def call_and_refresh_sensors(
         self,
@@ -217,9 +232,16 @@ class EnpalApiWallboxClient(WallboxApiClient):
         self._api = api_client
         self._verify_timeout = verify_timeout
         self._verify_interval = verify_interval
+        # Follow-up check per stream key; a newer action on the same value
+        # replaces the check of the previous one.
+        self._verify_tasks: dict[str, asyncio.Task] = {}
 
     async def close(self) -> None:
-        """The API session belongs to the config entry, not to the wallbox."""
+        """Stop pending checks; the API session belongs to the config entry."""
+        tasks = list(self._verify_tasks.values())
+        self._verify_tasks.clear()
+        for task in tasks:
+            task.cancel()
 
     async def _call(self, action_name: str, request, verify=None) -> bool:
         from .api.enpal_api_client import EnpalApiError, WallboxError
@@ -238,11 +260,20 @@ class EnpalApiWallboxClient(WallboxApiClient):
         _LOGGER.info("[Enpal API] Wallbox %s accepted", action_name)
         if verify is not None:
             key, expected, predicate = verify
-            self._hass.async_create_background_task(
+            previous = self._verify_tasks.pop(key, None)
+            if previous is not None:
+                previous.cancel()
+            task = self._hass.async_create_background_task(
                 self._verify(action_name, key, expected, predicate),
                 f"enpal_wallbox_verify_{action_name}",
             )
+            self._verify_tasks[key] = task
+            task.add_done_callback(functools.partial(self._forget_verify, key))
         return True
+
+    def _forget_verify(self, key: str, task: asyncio.Task) -> None:
+        if self._verify_tasks.get(key) is task:
+            del self._verify_tasks[key]
 
     async def _verify(self, action_name: str, key: str, expected: str, predicate) -> bool:
         """Warn when an accepted change does not reach the value stream."""

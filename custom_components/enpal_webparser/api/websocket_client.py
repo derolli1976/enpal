@@ -124,6 +124,9 @@ class EnpalWebSocketClient(EnpalApiClient):
 
     # Keep-alive ping interval (seconds) — matches Blazor Server expectation
     _PING_INTERVAL = 15
+    # Upper limit (seconds) for the whole connect sequence: a box that accepts
+    # the connection but never answers must not block setup or a poll.
+    _CONNECT_TIMEOUT = 30
 
     def __init__(self, base_url: str, probe: bool = False):
         self.base_url = base_url.rstrip('/')
@@ -169,97 +172,101 @@ class EnpalWebSocketClient(EnpalApiClient):
         await self._cleanup()
 
         try:
-            _LOGGER.info("[Enpal WebSocket] Connecting to %s/deviceMessages", self.base_url)
+            async with asyncio.timeout(self._CONNECT_TIMEOUT):
+                _LOGGER.info("[Enpal WebSocket] Connecting to %s/deviceMessages", self.base_url)
 
-            # 1. HTTP session with shared cookie jar
-            self.session = aiohttp.ClientSession(
-                cookie_jar=aiohttp.CookieJar(),
-                connector=aiohttp.TCPConnector(use_dns_cache=False),
-            )
+                # 1. HTTP session with shared cookie jar
+                self.session = aiohttp.ClientSession(
+                    cookie_jar=aiohttp.CookieJar(),
+                    connector=aiohttp.TCPConnector(use_dns_cache=False),
+                )
 
-            # 2. Load /deviceMessages and extract Blazor bootstrap data
-            async with self.session.get(f"{self.base_url}/deviceMessages") as resp:
-                if resp.status != 200:
-                    raise ValueError(f"HTTP {resp.status} loading /deviceMessages")
-                html = await resp.text()
-                self.components = extract_blazor_components(html)
-                self.application_state = extract_application_state(html)
+                # 2. Load /deviceMessages and extract Blazor bootstrap data
+                async with self.session.get(f"{self.base_url}/deviceMessages") as resp:
+                    if resp.status != 200:
+                        raise ValueError(f"HTTP {resp.status} loading /deviceMessages")
+                    html = await resp.text()
+                    self.components = extract_blazor_components(html)
+                    self.application_state = extract_application_state(html)
 
-            if not self.components:
-                raise ValueError("No Blazor components found in HTML")
-            if not self.application_state:
-                raise ValueError("No application state found in HTML")
+                if not self.components:
+                    raise ValueError("No Blazor components found in HTML")
+                if not self.application_state:
+                    raise ValueError("No application state found in HTML")
 
-            _LOGGER.debug("[Enpal WebSocket] Found %d Blazor components", len(self.components))
+                _LOGGER.debug("[Enpal WebSocket] Found %d Blazor components", len(self.components))
 
-            # 3. Negotiate SignalR connection
-            async with self.session.post(
-                f"{self.base_url}/_blazor/negotiate?negotiateVersion=1",
-                data="",
-            ) as resp:
-                if resp.status != 200:
-                    raise ValueError(f"HTTP {resp.status} during negotiate")
-                negotiate_data = await resp.json()
-                connection_token = negotiate_data.get('connectionToken')
-                if not connection_token:
-                    raise ValueError("No connectionToken in negotiate response")
+                # 3. Negotiate SignalR connection
+                async with self.session.post(
+                    f"{self.base_url}/_blazor/negotiate?negotiateVersion=1",
+                    data="",
+                ) as resp:
+                    if resp.status != 200:
+                        raise ValueError(f"HTTP {resp.status} during negotiate")
+                    negotiate_data = await resp.json()
+                    connection_token = negotiate_data.get('connectionToken')
+                    if not connection_token:
+                        raise ValueError("No connectionToken in negotiate response")
 
-            # 4. Open WebSocket
-            host = self.base_url.replace('http://', '').replace('https://', '')
-            ws_url = f"ws://{host}/_blazor?id={connection_token}"
-            _LOGGER.debug("[Enpal WebSocket] WS URL: %s", ws_url)
-            self.ws = await self.session.ws_connect(ws_url)
+                # 4. Open WebSocket
+                host = self.base_url.replace('http://', '').replace('https://', '')
+                ws_url = f"ws://{host}/_blazor?id={connection_token}"
+                _LOGGER.debug("[Enpal WebSocket] WS URL: %s", ws_url)
+                self.ws = await self.session.ws_connect(ws_url)
 
-            # 5. Blazor handshake
-            await self.ws.send_str('{"protocol":"blazorpack","version":1}\x1e')
-            msg = await self.ws.receive()
-            if msg.type == aiohttp.WSMsgType.TEXT:
-                hs = msg.data.rstrip('\x1e')
-            elif msg.type == aiohttp.WSMsgType.BINARY:
-                hs = msg.data.decode('utf-8').rstrip('\x1e')
-            else:
-                raise ValueError(f"Unexpected handshake response type: {msg.type}")
-            if '"error"' in hs:
-                raise ValueError(f"Handshake error: {hs}")
-            _LOGGER.debug("[Enpal WebSocket] Handshake OK: %s", hs)
+                # 5. Blazor handshake
+                await self.ws.send_str('{"protocol":"blazorpack","version":1}\x1e')
+                msg = await self.ws.receive()
+                if msg.type == aiohttp.WSMsgType.TEXT:
+                    hs = msg.data.rstrip('\x1e')
+                elif msg.type == aiohttp.WSMsgType.BINARY:
+                    hs = msg.data.decode('utf-8').rstrip('\x1e')
+                else:
+                    raise ValueError(f"Unexpected handshake response type: {msg.type}")
+                if '"error"' in hs:
+                    raise ValueError(f"Handshake error: {hs}")
+                _LOGGER.debug("[Enpal WebSocket] Handshake OK: %s", hs)
 
-            # 6. Background read loop
-            self._read_task = asyncio.create_task(self._read_loop())
+                # 6. Background read loop
+                self._read_task = asyncio.create_task(self._read_loop())
 
-            # 7. Start Blazor circuit for /deviceMessages
-            self._circuit_started = time.monotonic()
-            self._batches_dumped = 0
-            self._toggle_handlers = {}
-            self._toggle_positions = {}
-            self._change_handler_count = 0
-            self._toggles_done = set()
-            self._toggle_attempts = {}
-            self._toggles_attempted = {}
-            self._pending_toggle_calls = {}
-            self._last_toggle_sent = 0
-            self._renderer_interop_id = 1
-            await self._send_start_circuit()
-            await asyncio.sleep(0.3)
-            await self._send_update_root_components()
-            await asyncio.sleep(0.5)
+                # 7. Start Blazor circuit for /deviceMessages
+                self._circuit_started = time.monotonic()
+                self._batches_dumped = 0
+                self._toggle_handlers = {}
+                self._toggle_positions = {}
+                self._change_handler_count = 0
+                self._toggles_done = set()
+                self._toggle_attempts = {}
+                self._toggles_attempted = {}
+                self._pending_toggle_calls = {}
+                self._last_toggle_sent = 0
+                self._renderer_interop_id = 1
+                await self._send_start_circuit()
+                await asyncio.sleep(0.3)
+                await self._send_update_root_components()
+                await asyncio.sleep(0.5)
 
-            # The circuit can die during the sleeps above (the box then sends
-            # Close and drops the socket). Without this check the client would
-            # report connected=True with a dead read loop and never recover.
-            if self.ws.closed or (self._read_task and self._read_task.done()):
-                raise ValueError("Circuit closed during startup")
+                # The circuit can die during the sleeps above (the box then sends
+                # Close and drops the socket). Without this check the client would
+                # report connected=True with a dead read loop and never recover.
+                if self.ws.closed or (self._read_task and self._read_task.done()):
+                    raise ValueError("Circuit closed during startup")
 
-            self.connected = True
+                self.connected = True
 
-            # Start keep-alive ping task
-            self._ping_task = asyncio.create_task(self._ping_loop())
+                # Start keep-alive ping task
+                self._ping_task = asyncio.create_task(self._ping_loop())
 
-            _LOGGER.info("[Enpal WebSocket] Connected to /deviceMessages")
-            return True
+                _LOGGER.info("[Enpal WebSocket] Connected to /deviceMessages")
+                return True
 
         except Exception as e:
             if self._probe:
                 _LOGGER.debug("[Enpal WebSocket] Probe connection failed: %s", e)
+            elif isinstance(e, TimeoutError):
+                _LOGGER.warning("[Enpal WebSocket] No answer from %s within %d s",
+                                self.base_url, self._CONNECT_TIMEOUT)
             else:
                 _LOGGER.error("[Enpal WebSocket] Connection failed: %s", e, exc_info=True)
             await self.close()

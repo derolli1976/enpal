@@ -769,3 +769,19 @@ async def test_client_limiter_keeps_within_rate_limit():
         results = await asyncio.gather(*(client.get_charge_mode() for _ in range(6)))
         assert results == ["solar"] * 6
         assert box.rate_limited == 0
+
+
+@pytest.mark.asyncio
+async def test_failed_background_task_is_logged(caplog):
+    """An unexpected error in a spawned task must reach the log."""
+    client = EnpalLocalApiClient(None, "http://192.168.1.50", PSK)
+
+    async def _broken():
+        raise RuntimeError("key store broken")
+
+    task = client._spawn(_broken())
+    await asyncio.gather(task, return_exceptions=True)
+    await asyncio.sleep(0)
+    assert "Background task" in caplog.text
+    assert "key store broken" in caplog.text
+    assert task not in client._tasks
