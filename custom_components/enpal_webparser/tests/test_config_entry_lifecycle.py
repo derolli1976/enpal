@@ -9,7 +9,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 import custom_components.enpal_webparser as integration
-from custom_components.enpal_webparser import sensor
+from custom_components.enpal_webparser import last_known_data, sensor
 from custom_components.enpal_webparser.const import DOMAIN
 
 
@@ -223,3 +223,38 @@ async def test_unload_does_not_close_another_entry(runtime):
     other_coordinator.async_shutdown.assert_not_awaited()
     assert domain_data["coordinator"] is other_coordinator
     assert "another-entry" in domain_data
+
+
+@pytest.mark.asyncio
+async def test_short_outage_keeps_flagged_values_then_fails(runtime, monkeypatch):
+    """Last known values bridge a few intervals only (interval 60 s -> 180 s)."""
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(
+        last_known_data, "time", SimpleNamespace(monotonic=lambda: clock["t"])
+    )
+    assert await integration.async_setup_entry(runtime.hass, runtime.entry)
+    entry_data = runtime.hass.data[DOMAIN][runtime.entry.entry_id]
+    coordinator = entry_data["coordinator"]
+    client = entry_data["api_client"]
+
+    async def broken_fetch():
+        raise ConnectionError("box unreachable")
+
+    client.fetch_data = broken_fetch
+
+    clock["t"] = 1060
+    stale = await coordinator.update_method()
+    assert [(s["value"], s["stale"]) for s in stale] == [(100.0, True)]
+
+    # A push in between is new data and restarts the grace.
+    clock["t"] = 1100
+    await client.callback({"sensors": [{"name": "wallbox_energy", "value": 101.0}]})
+    assert coordinator.last_update_success is True
+
+    clock["t"] = 1250
+    stale = await coordinator.update_method()
+    assert [(s["value"], s["stale"]) for s in stale] == [(101.0, True)]
+
+    clock["t"] = 1290
+    with pytest.raises(UpdateFailed, match="no new data for 190 s"):
+        await coordinator.update_method()

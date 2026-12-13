@@ -23,6 +23,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from .counter_guard import CONFIRM_SECONDS, CounterJumpGuard
 from .devices import EnpalDeviceEntity
+from .last_known_data import STALE_KEY
 from .utils import make_id
 from .const import ICON_MAP, STATE_CLASS_OVERRIDES
 
@@ -212,7 +213,10 @@ class EnpalEnergySensor(EnpalBaseSensor):
                        if self._attr_state_class == "total_increasing" else None)
 
     def _sensor_updated(self) -> None:
-        if self._guard is None or not self._sensor.get("available", True):
+        # A repeated last known value (failed update) is no new reading and
+        # must not count towards confirming a held-back jump.
+        if (self._guard is None or not self._sensor.get("available", True)
+                or self._sensor.get(STALE_KEY)):
             return
         value = self._sensor.get("value")
         if value is None:

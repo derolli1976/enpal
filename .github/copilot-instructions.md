@@ -116,7 +116,7 @@ _LOGGER.info("[Enpal] Your message: %s", variable)  # Always prefix with [Enpal]
 - **Friendly Name**: `friendly_name("Inverter", "Power.DC.L1")` → `"Inverter: Power DC (L1)"`
 
 ### Coordinator Pattern
-- Sensors use `DataUpdateCoordinator` with fallback: If fetch fails but `last_successful_data` exists, reuse old values (prevents all sensors going unavailable during transient network issues)
+- Sensors use `DataUpdateCoordinator` with a bounded fallback (`last_known_data.py`): a failed update returns the last known values for at most `MAX_STALE_INTERVALS` (3) update intervals after they arrived by poll or push, as copies flagged `stale=True` so the DC energy counter and the counter jump guard ignore them. After that the update raises `UpdateFailed` and the entities become unavailable instead of freezing. The wallbox status coordinator uses the same fallback
 - Wallbox has separate coordinator because it polls different endpoint (`localhost:36725/wallbox/status`)
 
 ### Platform Loading

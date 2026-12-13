@@ -130,6 +130,23 @@ def test_battery_level_is_not_guarded(monkeypatch):
     assert push(0.2, 5) == 0.2
 
 
+def test_stale_reading_does_not_confirm_a_held_back_jump(monkeypatch):
+    """Repeated last known values must not count as a persisting reading."""
+    entity, push = _energy_sensor(monkeypatch)
+    assert push(22264.76, 10) == 1.39
+
+    def push_stale(t):
+        monkeypatch.setattr(entity_factory.time, "monotonic", lambda: t)
+        entity.coordinator.data = [{**entity.coordinator.data[0], "stale": True}]
+        entity._handle_coordinator_update()  # noqa: SLF001
+        return entity.native_value
+
+    # Failed updates repeat the rejected value far beyond CONFIRM_SECONDS.
+    assert push_stale(200) == 1.39
+    assert push_stale(400) == 1.39
+    assert entity.extra_state_attributes["enpal_held_back_value"] == 22264.76
+
+
 def test_unavailable_reading_does_not_feed_the_guard(monkeypatch):
     entity, push = _energy_sensor(monkeypatch, available=False)
     assert entity._guard.accepted is None  # noqa: SLF001
