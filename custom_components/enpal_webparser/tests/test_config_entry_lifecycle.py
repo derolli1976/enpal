@@ -1,6 +1,7 @@
 """Regression tests for failed setup, retry, cancellation, and unloading."""
 
 import asyncio
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -9,7 +10,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 import custom_components.enpal_webparser as integration
-from custom_components.enpal_webparser import sensor
+from custom_components.enpal_webparser import last_known_data, sensor
 from custom_components.enpal_webparser.const import DOMAIN
 
 
@@ -26,7 +27,6 @@ def runtime(monkeypatch):
             "url": "http://enpal.test/deviceMessages",
             "data_source": "websocket",
             "interval": 60,
-            "groups": ["Wallbox"],
             "use_wallbox": True,
         },
         async_on_unload=Mock(),
@@ -224,3 +224,73 @@ async def test_unload_does_not_close_another_entry(runtime):
     other_coordinator.async_shutdown.assert_not_awaited()
     assert domain_data["coordinator"] is other_coordinator
     assert "another-entry" in domain_data
+
+
+@pytest.mark.asyncio
+async def test_update_without_values_counts_as_failed(runtime):
+    """An empty page or query must not replace the values (entities would freeze)."""
+    assert await integration.async_setup_entry(runtime.hass, runtime.entry)
+    entry_data = runtime.hass.data[DOMAIN][runtime.entry.entry_id]
+    coordinator = entry_data["coordinator"]
+
+    async def empty_fetch():
+        return {"sensors": [], "source": "websocket"}
+
+    entry_data["api_client"].fetch_data = empty_fetch
+    stale = await coordinator.update_method()
+    assert [(s["value"], s["stale"]) for s in stale] == [(100.0, True)]
+
+
+@pytest.mark.asyncio
+async def test_first_update_without_values_retries_setup(runtime, monkeypatch):
+    async def empty_fetch(self):
+        return {"sensors": [], "source": "websocket"}
+
+    monkeypatch.setattr(runtime.new_client, "fetch_data", empty_fetch)
+    with pytest.raises(ConfigEntryNotReady, match="No sensor values"):
+        await integration.async_setup_entry(runtime.hass, runtime.entry)
+    runtime.hass.config_entries.async_forward_entry_setups.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_setup_does_not_log_the_influx_token(runtime, caplog):
+    runtime.entry.options["influx_token"] = "secret-influx-token"
+    caplog.set_level(logging.DEBUG, logger="custom_components.enpal_webparser")
+
+    assert await integration.async_setup_entry(runtime.hass, runtime.entry)
+    assert "secret-influx-token" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_short_outage_keeps_flagged_values_then_fails(runtime, monkeypatch):
+    """Last known values bridge a few intervals only (interval 60 s -> 180 s)."""
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(
+        last_known_data, "time", SimpleNamespace(monotonic=lambda: clock["t"])
+    )
+    assert await integration.async_setup_entry(runtime.hass, runtime.entry)
+    entry_data = runtime.hass.data[DOMAIN][runtime.entry.entry_id]
+    coordinator = entry_data["coordinator"]
+    client = entry_data["api_client"]
+
+    async def broken_fetch():
+        raise ConnectionError("box unreachable")
+
+    client.fetch_data = broken_fetch
+
+    clock["t"] = 1060
+    stale = await coordinator.update_method()
+    assert [(s["value"], s["stale"]) for s in stale] == [(100.0, True)]
+
+    # A push in between is new data and restarts the grace.
+    clock["t"] = 1100
+    await client.callback({"sensors": [{"name": "wallbox_energy", "value": 101.0}]})
+    assert coordinator.last_update_success is True
+
+    clock["t"] = 1250
+    stale = await coordinator.update_method()
+    assert [(s["value"], s["stale"]) for s in stale] == [(101.0, True)]
+
+    clock["t"] = 1290
+    with pytest.raises(UpdateFailed, match="no new data for 190 s"):
+        await coordinator.update_method()

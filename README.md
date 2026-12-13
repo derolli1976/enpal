@@ -53,7 +53,7 @@ Eine Home Assistant Integration für Enpal Solaranlagen. Sie liest die Daten lok
 
 3. Dem Assistenten folgen. "Automatisch erkennen" sucht die Box und wählt die Datenquelle.
 
-Sensor-Gruppen, Datenquelle und Wallbox-Steuerung kannst du später über das Zahnrad der Integration ändern. Abgewählte Gruppen bleiben als deaktivierte Entitäten erhalten.
+Datenquelle und Wallbox-Steuerung kannst du später über das Zahnrad der Integration ändern. Wechselrichter, Batterie, Wallbox, Wärmepumpe und Stromsensor erscheinen als eigene Geräte. Brauchst du die Werte eines Geräts nicht, deaktivierst du das Gerät oder einzelne Entitäten direkt in Home Assistant.
 
 ---
 
@@ -81,9 +81,9 @@ Die Enpal API braucht einen Schlüssel der Box. Der Assistent bietet zwei Wege a
 
 ## 🚗 Wallbox-Steuerung
 
-Aktiviere die Wallbox-Steuerung in den Optionen der Integration. Mit Enpal API, WebSocket oder InfluxDB steuert die Integration die Wallbox direkt. Ein altes Wallbox Add-on solltest du dann deinstallieren.
+Aktiviere die Wallbox-Steuerung in den Optionen der Integration. Die Integration steuert die Wallbox in jeder Datenquelle selbst: mit der Enpal API über deren Verbindung, sonst über die Wallbox-Seite der Box. Dafür braucht die Box Firmware 8.50 oder neuer.
 
-Nur im HTML-Modus wird das [Enpal Wallbox Add-on](https://github.com/derolli1976/enpal-wallbox-addon) gebraucht.
+Das alte [Enpal Wallbox Add-on](https://github.com/derolli1976/enpal-wallbox-addon) wird nicht mehr genutzt. Läuft es noch, erinnert dich ein Hinweis unter Reparaturen ans Deinstallieren.
 
 ---
 

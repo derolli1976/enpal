@@ -10,8 +10,9 @@
 #       PSK status endpoint of the box. If the box answers, a fixable issue
 #       appears; its flow (repairs.py) sets up the PSK and switches the data
 #       source.
-#     - Entries on the Enpal API get an issue while the legacy wallbox add-on
-#       still answers: it is neither supported nor needed any more.
+#     - Every entry gets an issue while the legacy wallbox add-on still
+#       answers: the integration controls the wallbox itself and no longer
+#       uses the add-on.
 #
 #   The status endpoint is plain HTTP and needs no PSK; it does not count
 #   against the session limit of the box.
@@ -40,7 +41,6 @@ from .api.enpal_api_client import (
     psk_status,
 )
 from .const import DATA_SOURCE_ENPAL_API, DEFAULT_URL, DOMAIN
-from .wallbox_api import _LEGACY_ADDON_ENDPOINT as LEGACY_ADDON_ENDPOINT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,6 +49,8 @@ LEGACY_ADDON_ISSUE_PREFIX = "legacy_wallbox_addon"
 CHECK_INTERVAL = timedelta(hours=6)
 CHECK_TIMEOUT = 10
 ADDON_TIMEOUT = 5
+# HTTP API of the legacy wallbox add-on; only asked whether it still runs.
+LEGACY_ADDON_ENDPOINT = "http://localhost:36725/wallbox"
 
 
 def enpal_api_issue_id(entry_id: str) -> str:
@@ -121,18 +123,19 @@ async def legacy_wallbox_addon_running(hass: HomeAssistant) -> bool:
 
 
 async def async_check_legacy_wallbox_addon(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Ask to uninstall the legacy wallbox add-on in Enpal API mode.
+    """Ask to uninstall the legacy wallbox add-on.
 
-    The add-on is neither supported nor needed with the Enpal API; if it
-    still runs it could send wallbox commands of its own.
+    The integration controls the wallbox itself (Enpal API or the /wallbox
+    page of the box) and no longer uses the add-on with any data source; if
+    it still runs it could send wallbox commands of its own.
     """
     issue_id = legacy_addon_issue_id(entry.entry_id)
-    if offers_switch(entry) or not await legacy_wallbox_addon_running(hass):
+    if not await legacy_wallbox_addon_running(hass):
         ir.async_delete_issue(hass, DOMAIN, issue_id)
         return
     _LOGGER.warning(
-        "[Enpal] The legacy wallbox add-on still runs; it is not needed with the "
-        "Enpal API and should be uninstalled"
+        "[Enpal] The legacy wallbox add-on still runs; the integration no longer "
+        "uses it and it should be uninstalled"
     )
     ir.async_create_issue(
         hass,
@@ -146,7 +149,7 @@ async def async_check_legacy_wallbox_addon(hass: HomeAssistant, entry: ConfigEnt
 
 
 async def async_check_data_source_hints(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Enpal API offer for other sources, add-on hint in Enpal API mode."""
+    """Enpal API offer for other sources, add-on hint for every entry."""
     await async_check_enpal_api(hass, entry)
     await async_check_legacy_wallbox_addon(hass, entry)
 

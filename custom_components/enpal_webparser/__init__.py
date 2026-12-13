@@ -35,7 +35,6 @@ from .const import (
 from .devices import async_setup_devices
 from .enpal_api_offer import async_start_enpal_api_check
 from .sensor import async_prepare_coordinator
-from .utils import excluded_groups_from_options
 from .wallbox_api import EnpalApiWallboxClient, WallboxApiClient
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -68,7 +67,6 @@ async def _async_start_enpal_api(hass: HomeAssistant, entry: ConfigEntry):
         async_get_clientsession(hass),
         _get_enpal_base_url(entry.options),
         psk,
-        excluded_groups=excluded_groups_from_options(entry.options),
         on_keys=make_key_tracker(hass, entry.entry_id),
     )
     connected = await client.connect()
@@ -138,36 +136,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             # Enpal API: control runs over the same encrypted session.
             wallbox_client = EnpalApiWallboxClient(hass, api_client)
             _LOGGER.info("[Enpal] Wallbox controlled through the Enpal API")
-        elif data_source in ("websocket", "influxdb"):
-            # Native Blazor mode: connect directly to Enpal Box /wallbox page.
-            # InfluxDB mode also controls the wallbox natively - the database
-            # only provides sensor values, not control.
-            wallbox_client = WallboxApiClient(
-                hass,
-                enpal_base_url=enpal_base_url,
-                use_native=True,
-            )
-            _LOGGER.info("[Enpal] Created native wallbox client for %s", enpal_base_url)
         else:
-            # Legacy mode: status is read via the addon (localhost:36725), but
-            # control actions (start/stop/mode) are still routed through the
-            # native Blazor client when the Enpal box URL is known, falling
-            # back to the addon if Blazor is unavailable.
-            wallbox_client = WallboxApiClient(
-                hass,
-                enpal_base_url=enpal_base_url,
-                use_native=False,
-            )
-            _LOGGER.info(
-                "[Enpal] Created legacy addon wallbox client (Blazor control fallback: %s)",
-                enpal_base_url,
-            )
+            # WebSocket, HTML and InfluxDB: the buttons of the Blazor /wallbox
+            # page of the box (firmware 8.50+); the database of the InfluxDB
+            # mode only provides sensor values.
+            wallbox_client = WallboxApiClient(hass, enpal_base_url=enpal_base_url)
+            _LOGGER.info("[Enpal] Wallbox controlled through the /wallbox page of %s",
+                         enpal_base_url)
 
         entry_data["wallbox_client"] = wallbox_client
 
     hass.data[DOMAIN][entry.entry_id] = entry_data
 
-    _LOGGER.debug("[Enpal] Entry options: %s", entry.options)
     _LOGGER.info("[Enpal] Setting up platforms for entry: %s", platforms)
 
     # Validate the first fetch before HA registers any platform.

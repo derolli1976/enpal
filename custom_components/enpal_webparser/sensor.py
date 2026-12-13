@@ -41,9 +41,9 @@ from homeassistant.helpers.update_coordinator import (
 
 from .devices import GROUP_INVERTER, GROUP_WALLBOX, EnpalDeviceEntity
 from .entity_factory import build_sensor_entity
+from .last_known_data import MAX_STALE_INTERVALS, STALE_KEY, LastKnownData, mark_stale
 
 from .utils import (
-    excluded_groups_from_options,
     firmware_supports_websocket,
     make_id,
     parse_enpal_html_sensors
@@ -179,13 +179,10 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
     url = entry.options.get("url", DEFAULT_URL)
     interval = entry.options.get("interval", DEFAULT_INTERVAL)
     timeout = entry.options.get("timeout", DEFAULT_TIMEOUT)
-    groups = entry.options.get("groups", [])
-    excluded_groups = excluded_groups_from_options(entry.options)
     data_source = entry.options.get("data_source", "html")  # Default to HTML for backward compatibility
     
-    _LOGGER.info("[Enpal] Configuration - URL: %s, Interval: %s, Groups: %s, "
-                 "Disabled-by-default groups: %s, Data Source: %s",
-                 url, interval, groups, excluded_groups, data_source)
+    _LOGGER.info("[Enpal] Configuration - URL: %s, Interval: %s, Data Source: %s",
+                 url, interval, data_source)
 
     # Create API client based on data source
     # Extract base URL (without /deviceMessages) for both clients
@@ -200,7 +197,7 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
         ir.async_delete_issue(hass, DOMAIN, _html_mode_issue_id(entry))
     elif data_source == "websocket":
         _LOGGER.info("[Enpal] Using WebSocket client (push mode)")
-        api_client = EnpalWebSocketClient(base_url, groups=groups, excluded_groups=excluded_groups)
+        api_client = EnpalWebSocketClient(base_url)
         # Entry may have just been switched away from HTML mode via the repair flow.
         ir.async_delete_issue(hass, DOMAIN, _html_mode_issue_id(entry))
     elif data_source == "influxdb":
@@ -210,18 +207,18 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
             token=entry.options.get("influx_token", ""),
             org=entry.options.get("influx_org", ""),
             bucket=entry.options.get("influx_bucket", "solar"),
-            excluded_groups=excluded_groups,
         )
         ir.async_delete_issue(hass, DOMAIN, _html_mode_issue_id(entry))
     else:
         _LOGGER.info("[Enpal] Using HTML client")
-        api_client = EnpalHtmlClient(base_url, groups=groups, excluded_groups=excluded_groups)
+        api_client = EnpalHtmlClient(base_url)
 
     hass.data[DOMAIN][entry.entry_id]["api_client"] = api_client
-    last_successful_data = []
+    # Short outages keep the last known values; after a few intervals without
+    # new data the update fails and the entities become unavailable.
+    last_known = LastKnownData("Enpal Box", interval * MAX_STALE_INTERVALS)
 
     async def async_update_data():
-        nonlocal last_successful_data
         try:
             # Enpal API: a PSK that keeps failing must not end in silently
             # unavailable entities; let Home Assistant ask for a new one.
@@ -241,29 +238,30 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
             if not api_client.is_connected():
                 connected = await api_client.connect()
                 if not connected:
-                    raise Exception(f"Failed to connect to Enpal Box using {data_source}")
+                    raise UpdateFailed(f"Failed to connect to Enpal Box using {data_source}")
             
             # Fetch data using unified interface
             result = await api_client.fetch_data()
             sensors = result['sensors']
+            if not sensors:
+                # A page or query without any value (web server of the box
+                # still starting, empty database window) is no new data
+                # either; storing it would freeze every entity.
+                raise UpdateFailed(f"No sensor values received from {result['source']}")
             
             _LOGGER.debug("[Enpal] Fetched %d sensors from %s", len(sensors), result['source'])
-            last_successful_data = sensors
 
             if isinstance(api_client, EnpalHtmlClient):
                 _manage_html_mode_issue(hass, entry, api_client.firmware_version, sensors)
 
-            return sensors
+            return last_known.store(sensors)
 
         except ConfigEntryAuthFailed:
             raise
-        except Exception as e:
-            if last_successful_data:
-                _LOGGER.warning("[Enpal] Error during update, using last known good values: %s", e)
-                return last_successful_data
-            else:
-                _LOGGER.exception("[Enpal] No previous data available")
-                raise UpdateFailed(f"Initial data fetch failed: {e}")
+        except Exception as err:
+            # Flagged copies: the values are shown, but they are no new
+            # reading (the DC energy counter must not integrate them).
+            return mark_stale(last_known.fallback(err))
 
     # Both modes use the configured interval for polling.
     # WebSocket additionally processes any server-pushed data between polls.
@@ -297,10 +295,9 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
             We therefore update the data and notify listeners directly and leave
             the scheduled full scrape intact.
             """
-            nonlocal last_successful_data
             sensors = result.get('sensors', [])
             if sensors:
-                last_successful_data = sensors
+                last_known.store(sensors)
                 coordinator.data = sensors
                 coordinator.last_update_success = True
                 coordinator.async_update_listeners()
@@ -366,8 +363,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
         # Firmware 8.50+: charge mode and connection state are exposed directly
         # on /deviceMessages (group "Wallbox"). Prefer those values from the main
-        # coordinator and only fall back to polling the legacy addon when the box
-        # does not expose them.
+        # coordinator and only fall back to polling the wallbox client (the
+        # /wallbox page or the Enpal API) when the box does not expose them.
         mode_source = _find_wallbox_source(
             coordinator.data,
             entry.options.get("wallbox_mode_source"),
@@ -394,7 +391,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                 entities.append(WallboxNativeStatusSensor(coordinator, status_source))
         else:
             _LOGGER.info(
-                "[Enpal] Native wallbox status not found, falling back to addon poll"
+                "[Enpal] Native wallbox status not found, polling the wallbox client"
             )
             # Use shared wallbox client from entry data
             entry_data = hass.data[DOMAIN].get(entry.entry_id, {})
@@ -402,25 +399,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             if wallbox_api_client is None:
                 _LOGGER.error("[Enpal] No wallbox client available, skipping wallbox sensors")
             else:
-                wallbox_data = {}
+                wallbox_last_known = LastKnownData(
+                    "Wallbox status", interval * MAX_STALE_INTERVALS
+                )
 
                 async def async_wallbox_update():
-                    nonlocal wallbox_data
                     try:
                         data = await wallbox_api_client.get_status()
                         if data is None:
-                            raise Exception("Wallbox API returned None")
-
-                        _LOGGER.debug("[Enpal] Wallbox status data: %s", data)
-                        wallbox_data = data
-                        return data
-                    except Exception as e:
-                        if wallbox_data:
-                            _LOGGER.warning("[Enpal] Wallbox update failed - using last known data: %s", e)
-                            return wallbox_data
-                        else:
-                            _LOGGER.warning("[Enpal] Wallbox update failed - no previous data yet: %s", e)
-                            raise UpdateFailed(f"Wallbox update failed and no previous data: {e}")
+                            raise UpdateFailed("Wallbox API returned no data")
+                    except Exception as err:
+                        return wallbox_last_known.fallback(err)
+                    _LOGGER.debug("[Enpal] Wallbox status data: %s", data)
+                    return wallbox_last_known.store(data)
 
                 wallbox_coordinator = DataUpdateCoordinator(
                     hass,
@@ -536,6 +527,15 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
         return None
 
     def _handle_coordinator_update(self):
+        if not self._coordinator.last_update_success:
+            # No new data for longer than the last known values are kept
+            # (the box is unreachable); the coordinator still holds the old
+            # values. Nothing is known about the gap: accrue nothing and
+            # restart the time base, like after a missing reading.
+            self._last_update_time = None
+            self.async_write_ha_state()
+            return
+
         # If we haven't determined the active source yet, find the first available one
         if self._active_source_uid is None:
             available_sensors = {make_id(s["name"]) for s in self._coordinator.data}
@@ -560,6 +560,13 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
         now = datetime.now()
         for sensor in self._coordinator.data:
             if make_id(sensor["name"]) == self._active_source_uid:
+                if sensor.get(STALE_KEY):
+                    # Last known value repeated after a failed update, no new
+                    # reading: accrue nothing. The time base stays, so the
+                    # next reading covers the time since the last one (at
+                    # most the few intervals the last known values are kept);
+                    # in push modes the next push follows within seconds.
+                    break
                 if not sensor.get("available", True) or sensor.get("value") is None:
                     # Enpal API mode: the reading is missing. Accrue nothing
                     # and restart the time base, otherwise the next reading
@@ -697,8 +704,8 @@ class WallboxNativeSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
     """Wallbox sensor fed from the main /deviceMessages coordinator.
 
     Firmware 8.50+ exposes the wallbox charge mode and connection state on the
-    deviceMessages page, so they no longer require polling the external addon.
-    The entity reuses the same unique_id/name as the legacy addon-based sensors
+    deviceMessages page, so they do not require polling the wallbox client.
+    The entity reuses the same unique_id/name as the polled wallbox sensors
     so that select/switch/button references (e.g. ``sensor.wallbox_lademodus``)
     keep working unchanged.
     """

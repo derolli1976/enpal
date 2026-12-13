@@ -231,6 +231,15 @@ def test_wallbox_power_passthrough_when_status_missing():
     assert "enpal_raw_value" not in entity.extra_state_attributes
 
 
+@pytest.mark.parametrize("status", ["unavailable", "unknown"])
+def test_wallbox_power_passthrough_when_status_not_known(status):
+    """An unknown status (startup, outage) must not force 0 W while charging."""
+    entity = _wallbox_power_sensor(status)
+    assert entity.native_value == "4500"
+    assert "enpal_raw_value" not in entity.extra_state_attributes
+    assert "enpal_zero_reason" not in entity.extra_state_attributes
+
+
 def test_wallbox_current_sensor_zero_override():
     """Current sensor also gets zero-override treatment."""
     sensor_dict = {

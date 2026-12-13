@@ -38,6 +38,8 @@ def mock_coordinator(mock_hass):
     """Create a mock DataUpdateCoordinator."""
     coordinator = Mock(spec=DataUpdateCoordinator)
     coordinator.data = []
+    # Instance attribute of the real coordinator, unknown to the spec.
+    coordinator.last_update_success = True
     coordinator.async_add_listener = Mock()
     return coordinator
 
@@ -538,6 +540,73 @@ def test_unavailable_reading_accrues_nothing_and_resets_time_base(mock_hass, moc
 
     # Back after a 3 hour gap: only the fallback interval is accrued, not 3 h.
     _update(t0 + timedelta(hours=3), 6000)
+    assert sensor._value == pytest.approx(0.2)
+
+
+def test_stale_reading_accrues_nothing_and_keeps_time_base(mock_hass, mock_coordinator):
+    """Last known values repeated after a failed update are no new reading."""
+    from datetime import datetime, timedelta
+
+    sensor = create_sensor_with_mocked_state(
+        mock_hass, mock_coordinator, ["Inverter: Power DC Total (Huawei)"], 60
+    )
+    sensor._value = 0.0
+    name = "Inverter: Power DC Total (Huawei)"
+    t0 = datetime(2026, 3, 1, 12, 0, 0)
+
+    def _update(at, stale=False):
+        reading = {"name": name, "value": 6000}
+        if stale:
+            reading["stale"] = True
+        mock_coordinator.data = [reading]
+        with patch("custom_components.enpal_webparser.sensor.datetime") as mock_dt:
+            mock_dt.now.return_value = at
+            sensor._handle_coordinator_update()
+
+    _update(t0)  # fallback interval 60 s -> 0.1 kWh
+    assert sensor._value == pytest.approx(0.1)
+
+    # Two failed polls repeat the old reading: nothing is added.
+    _update(t0 + timedelta(minutes=1), stale=True)
+    _update(t0 + timedelta(minutes=2), stale=True)
+    assert sensor._value == pytest.approx(0.1)
+    assert sensor._last_update_time == t0
+
+    # The next real reading covers the time since the last one (3 min).
+    _update(t0 + timedelta(minutes=3))
+    assert sensor._value == pytest.approx(0.1 + 0.3)
+
+
+def test_failed_update_accrues_nothing_and_resets_time_base(mock_hass, mock_coordinator):
+    """Box gone for longer than the grace: the old power is not integrated."""
+    from datetime import datetime, timedelta
+
+    sensor = create_sensor_with_mocked_state(
+        mock_hass, mock_coordinator, ["Inverter: Power DC Total (Huawei)"], 60
+    )
+    sensor._value = 0.0
+    name = "Inverter: Power DC Total (Huawei)"
+    t0 = datetime(2026, 3, 1, 12, 0, 0)
+    mock_coordinator.data = [{"name": name, "value": 6000}]
+
+    def _update(at):
+        with patch("custom_components.enpal_webparser.sensor.datetime") as mock_dt:
+            mock_dt.now.return_value = at
+            sensor._handle_coordinator_update()
+
+    _update(t0)
+    assert sensor._value == pytest.approx(0.1)
+
+    # The coordinator reports the failure once, still holding the old data.
+    mock_coordinator.last_update_success = False
+    _update(t0 + timedelta(minutes=4))
+    assert sensor._value == pytest.approx(0.1)
+    assert sensor._last_update_time is None
+    sensor.async_write_ha_state.assert_called()
+
+    # Back after 3 hours: only the fallback interval, not the whole outage.
+    mock_coordinator.last_update_success = True
+    _update(t0 + timedelta(hours=3))
     assert sensor._value == pytest.approx(0.2)
 
 

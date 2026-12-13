@@ -78,7 +78,7 @@ def test_parse_enpal_html_sensors_basic():
         </table>
     </div>
     '''
-    result = parse_enpal_html_sensors(html, groups=["Inverter"])
+    result = parse_enpal_html_sensors(html)
     assert len(result) == 1
     sensor = result[0]
     assert sensor["name"].startswith("Inverter")
@@ -87,8 +87,8 @@ def test_parse_enpal_html_sensors_basic():
     assert sensor["device_class"] == "energy"
     assert sensor["enpal_last_update"].startswith("2025-06-05T10:12:01")
 
-def test_parse_enpal_html_sensors_ignore_wrong_group():
-    """Deselected groups are parsed but their entities default to disabled."""
+def test_parse_enpal_html_sensors_parses_every_card():
+    """Every card becomes sensors; there is no group selection."""
     html = '''
     <div class="card">
         <h2>Battery</h2>
@@ -98,14 +98,13 @@ def test_parse_enpal_html_sensors_ignore_wrong_group():
         </table>
     </div>
     '''
-    result = parse_enpal_html_sensors(html, groups=["Inverter"])
+    result = parse_enpal_html_sensors(html)
     assert len(result) == 1
     assert result[0]["group"] == "Battery"
-    assert result[0]["enabled"] is False
 
 
 def test_parse_full_enpal_html():
     html = load_html_fixture("deviceMessages.html")
-    sensors = parse_enpal_html_sensors(html, groups=["Inverter", "Battery", "Wallbox"])
+    sensors = parse_enpal_html_sensors(html)
     assert len(sensors) > 0
     # ... 

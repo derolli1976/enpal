@@ -28,8 +28,7 @@
         "data": {
           "interval": "Abfrageintervall (in Sekunden) - Weniger als 60 Sekunden wird nicht empfohlen!",
           "timeout": "HTTP-Timeout (in Sekunden, 10-120) - Erhöhen, wenn Sensoren häufig als nicht verfügbar angezeigt werden",
-          "groups": "Sensorgruppen auswählen",
-          "use_wallbox": "Wallbox-Steuerung aktivieren (WebSocket-Modus: direkte Verbindung, HTML-Modus: erfordert Wallbox Add-on)",
+          "use_wallbox": "Wallbox-Steuerung aktivieren (braucht Firmware 8.50 oder neuer oder die Enpal API)",
           "influx_token": "InfluxDB-Zugriffstoken (nur für Datenquelle InfluxDB, auf Anfrage von Enpal erhältlich)",
           "influx_org": "InfluxDB-Organisation (Standard: enpal)",
           "influx_bucket": "InfluxDB-Bucket (Standard: solar)",
@@ -75,7 +74,7 @@
     "error": {
       "invalid_format": "Ungültige URL - sie muss mit http:// beginnen und eine gültige IP-Adresse oder Host enthalten.",
       "unreachable": "Die URL konnte nicht erreicht werden - bitte Verbindung und Adresse prüfen.",
-      "wallbox_unreachable": "Die Wallbox-API ist nicht erreichbar. Stelle sicher, dass das Add-on läuft und erreichbar ist! Test: http://Homeassistant-IP-ADRESSE:36725/wallbox/status",
+      "wallbox_firmware_too_old": "Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer oder die Enpal API. Die Firmware dieser Box ist älter.",
       "no_devices_found": "Keine Enpal Box in deinem Netzwerk gefunden. Nutze bitte die manuelle Einrichtung.",
       "influx_token_required": "Für die Datenquelle InfluxDB wird ein Zugriffstoken benötigt. Öffne ein Ticket über den Enpal Chatbot in der Enpal App und frage Token und Organisation an. Danach erscheinen die Eingabefelder unten im Formular.",
       "influx_unreachable": "Die InfluxDB der Box ist nicht erreichbar oder Token/Organisation/Bucket sind falsch. Prüfe die Werte und dass die Box eingeschaltet ist.",
@@ -100,13 +99,12 @@
     "step": {
       "init": {
         "title": "Optionen anpassen",
-        "description": "Hier kannst du zusätzliche Einstellungen vornehmen\n\n{firmware_warning}\n\n{wallbox_addon_warning}",
+        "description": "Hier kannst du zusätzliche Einstellungen vornehmen\n\n{firmware_warning}",
         "data": {
           "url": "URL / IP-Adresse der Enpal Box",
           "interval": "Abfrageintervall (in Sekunden) - Weniger als 60 Sekunden wird nicht empfohlen!",
           "timeout": "HTTP-Timeout (in Sekunden, 10-120) - Erhöhen, wenn Sensoren häufig als nicht verfügbar angezeigt werden",
-          "groups": "Sensorgruppen auswählen",
-          "use_wallbox": "Wallbox-Steuerung aktivieren (WebSocket-Modus: direkte Verbindung, HTML-Modus: erfordert Wallbox Add-on)",
+          "use_wallbox": "Wallbox-Steuerung aktivieren (braucht Firmware 8.50 oder neuer oder die Enpal API)",
           "wallbox_mode_source": "Wallbox-Lademodus-Sensor (Firmware 8.50+) - auf Automatisch lassen, außer der falsche Sensor wird verwendet",
           "wallbox_status_source": "Wallbox-Status-Sensor (Firmware 8.50+) - auf Automatisch lassen, außer der falsche Sensor wird verwendet",
           "influx_token": "InfluxDB-Zugriffstoken (nur für Datenquelle InfluxDB, auf Anfrage von Enpal erhältlich)",
@@ -158,7 +156,7 @@
     "error": {
       "invalid_format": "Ungültige URL - sie muss mit http:// beginnen und eine gültige IP-Adresse oder Host enthalten.",
       "unreachable": "Die URL konnte nicht erreicht werden - bitte Verbindung und Adresse prüfen.",
-      "wallbox_unreachable": "Die Wallbox-API ist nicht erreichbar. Stelle sicher, dass das Add-on läuft und erreichbar ist! Test: http://Homeassistant-IP-ADRESSE:36725/wallbox/status",
+      "wallbox_firmware_too_old": "Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer oder die Enpal API. Die Firmware dieser Box ist älter.",
       "influx_token_required": "Für die Datenquelle InfluxDB wird ein Zugriffstoken benötigt. Öffne ein Ticket über den Enpal Chatbot in der Enpal App und frage Token und Organisation an.",
       "influx_unreachable": "Die InfluxDB der Box ist nicht erreichbar oder Token/Organisation/Bucket sind falsch. Prüfe die Werte und dass die Box eingeschaltet ist.",
       "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist nicht offen. Ist die Box gerade erst hochgefahren, kurz warten und erneut bestätigen. Sonst die Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",
@@ -279,7 +277,7 @@
     },
     "legacy_wallbox_addon": {
       "title": "Altes Wallbox Add-on wird nicht mehr gebraucht",
-      "description": "Die Integration nutzt die Enpal API und steuert die Wallbox direkt darüber. Das alte Wallbox Add-on (die \"App\") wird nicht mehr unterstützt und nicht mehr gebraucht, außerdem könnte es eigene Befehle senden.\n\nBitte deinstalliere das Add-on. Die Meldung verschwindet, sobald es nicht mehr antwortet."
+      "description": "Die Integration steuert die Wallbox selbst, über die Enpal API oder die Wallbox-Seite der Box, und nutzt das alte Wallbox Add-on (die \"App\") nicht mehr. Das Add-on wird nicht mehr unterstützt, außerdem könnte es eigene Befehle senden.\n\nBitte deinstalliere das Add-on. Die Meldung verschwindet, sobald es nicht mehr antwortet."
     }
   },
   "selector": {

@@ -18,11 +18,13 @@
 #
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, CoordinatorEntity
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .counter_guard import CONFIRM_SECONDS, CounterJumpGuard
 from .devices import EnpalDeviceEntity
+from .last_known_data import STALE_KEY
 from .utils import make_id
 from .const import ICON_MAP, STATE_CLASS_OVERRIDES
 
@@ -69,7 +71,6 @@ class EnpalBaseSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity, Restor
         self._attr_name = _display_name(raw_name, group) if group else raw_name
         self._attr_unique_id = make_id(raw_name)  # ID stays based on original name
         self._attr_native_unit_of_measurement = sensor.get("unit")
-        self._attr_enabled_default = sensor.get("enabled", True)
 
         icon_key = make_id(sensor.get("name", ""))
         if icon_key in ICON_MAP:
@@ -181,19 +182,27 @@ class EnpalWallboxPowerSensor(EnpalBaseSensor):
 
     _WALLBOX_STATUS_ENTITY = "sensor.wallbox_status"
 
+    def _known_not_charging(self) -> bool:
+        """Whether the wallbox status says for sure that nothing is charging.
+
+        A status that is missing, unavailable or unknown (startup, the box
+        unreachable) says nothing: the box value stays.
+        """
+        status_state = self.hass.states.get(self._WALLBOX_STATUS_ENTITY)
+        return status_state is not None and status_state.state not in (
+            "charging", STATE_UNAVAILABLE, STATE_UNKNOWN,
+        )
+
     @property
     def native_value(self):
-        raw = self._sensor.get("value")
-        status_state = self.hass.states.get(self._WALLBOX_STATUS_ENTITY)
-        if status_state is not None and status_state.state != "charging":
+        if self._known_not_charging():
             return 0
-        return raw
+        return self._sensor.get("value")
 
     @property
     def extra_state_attributes(self):
         attrs = super().extra_state_attributes
-        status_state = self.hass.states.get(self._WALLBOX_STATUS_ENTITY)
-        if status_state is not None and status_state.state != "charging":
+        if self._known_not_charging():
             attrs["enpal_raw_value"] = self._sensor.get("value")
             attrs["enpal_zero_reason"] = "wallbox not charging"
         return attrs
@@ -213,7 +222,10 @@ class EnpalEnergySensor(EnpalBaseSensor):
                        if self._attr_state_class == "total_increasing" else None)
 
     def _sensor_updated(self) -> None:
-        if self._guard is None or not self._sensor.get("available", True):
+        # A repeated last known value (failed update) is no new reading and
+        # must not count towards confirming a held-back jump.
+        if (self._guard is None or not self._sensor.get("available", True)
+                or self._sensor.get(STALE_KEY)):
             return
         value = self._sensor.get("value")
         if value is None:

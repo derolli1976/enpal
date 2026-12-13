@@ -120,7 +120,6 @@ class EnpalInfluxClient(EnpalApiClient):
         org: str,
         bucket: str = DEFAULT_INFLUX_BUCKET,
         port: int = DEFAULT_INFLUX_PORT,
-        excluded_groups: Optional[List[str]] = None,
     ):
         host = base_url.replace("http://", "").replace("https://", "")
         host = host.split("/")[0].split(":")[0]
@@ -128,7 +127,6 @@ class EnpalInfluxClient(EnpalApiClient):
         self._token = token
         self._org = org
         self._bucket = bucket
-        self.excluded_groups = list(excluded_groups or [])
         self.session: Optional[aiohttp.ClientSession] = None
         self.connected = False
 
@@ -271,7 +269,6 @@ class EnpalInfluxClient(EnpalApiClient):
                 or MEASUREMENT_GROUPS.get(row.get("_measurement", ""))
                 or "Uncategorized"
             )
-            enabled = group not in self.excluded_groups
             timestamp = row.get("_time") or None
             value = _format_number(row.get("_value", ""))
 
@@ -288,12 +285,10 @@ class EnpalInfluxClient(EnpalApiClient):
                     "value": text[:240],
                     "unit": None,
                     "device_class": None,
-                    "enabled": enabled,
                     "enpal_last_update": timestamp,
                     "group": group,
                 })
                 for expanded in expand_inverter_system_state(group, text, timestamp):
-                    expanded["enabled"] = enabled
                     expanded["raw_key"] = raw_key
                     _add(expanded)
                 continue
@@ -311,7 +306,6 @@ class EnpalInfluxClient(EnpalApiClient):
                 "value": value_clean,
                 "unit": unit,
                 "device_class": device_class,
-                "enabled": enabled,
                 "enpal_last_update": timestamp,
                 "group": group,
                 "raw_key": raw_key,

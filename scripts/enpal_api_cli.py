@@ -165,7 +165,6 @@ async def cmd_capture(session, args):
 
 async def cmd_compare(session, args):
     """Entity ids from the API snapshot vs. those from /deviceMessages."""
-    from custom_components.enpal_webparser.const import DEFAULT_GROUPS
     from custom_components.enpal_webparser.utils import make_id, parse_enpal_html_sensors
 
     client = await _client(session, args)
@@ -175,7 +174,7 @@ async def cmd_compare(session, args):
         await client.close()
     by_key = {}
     for key, value in raw.items():
-        sensors = api_value_to_sensors(value, (), by_key.get(key))
+        sensors = api_value_to_sensors(value, by_key.get(key))
         if sensors:
             by_key[key] = sensors
     api = {make_id(s["name"]): s for s in build_sensor_list(by_key)}
@@ -183,7 +182,7 @@ async def cmd_compare(session, args):
     url = f"http://{host_from_url(args.host)}/deviceMessages"
     async with session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
         html_text = await resp.text()
-    html = {make_id(s["name"]): s for s in parse_enpal_html_sensors(html_text, DEFAULT_GROUPS, [])}
+    html = {make_id(s["name"]): s for s in parse_enpal_html_sensors(html_text)}
 
     print(f"API: {len(api)} entities, HTML: {len(html)} entities")
     print("Only in HTML mode (entity would become stale):")

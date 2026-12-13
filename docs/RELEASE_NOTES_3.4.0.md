@@ -2,7 +2,7 @@
 
 Mit 3.4.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware in der nächsten Zeit nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
 
-Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b5 zusammen.
+Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b6 zusammen.
 
 ---
 
@@ -12,7 +12,7 @@ Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b5 zusammen.
 - Die Verbindung ist verschlüsselt und mit einem Schlüssel geschützt.
 - Du bekommst alle Werte der Box, auch die, die auf der Weboberfläche ausgeblendet sind.
 - Entity-IDs, Historie, Statistiken und Energy Dashboard bleiben erhalten.
-- Die Wallbox (Start, Stopp, Lademodus) läuft über dieselbe Verbindung. Das alte Wallbox Add-on brauchst du dann nicht mehr. Läuft es noch, erinnert dich ein Hinweis unter Reparaturen ans Deinstallieren.
+- Die Wallbox (Start, Stopp, Lademodus) läuft über dieselbe Verbindung.
 - Meldet die Box einen Wert kurz als fehlend, behält die Integration bis zu 60 Sekunden den letzten Wert. So flackert z. B. der Zähler für den Netzbezug nicht, den manche Boxen bei höherem Bezug immer wieder kurz verwerfen.
 - Liefert die Box den Gesamtverbrauch nicht (Anlagen mit Huawei-Wechselrichter), berechnet die Integration ihn wie die Weboberfläche der Box: Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung. Der Zähler sinkt dabei nie, auch wenn die Box zwischendurch einzelne eigene Werte schickt, damit das Energy Dashboard keine Sprünge zeigt.
 
@@ -40,6 +40,11 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 - **Weniger Log-Einträge** und keine Warnungen mehr ab Home Assistant 2026.12.
 - **DC-Energiezähler:** Fehlt die DC-Leistung kurz, zählt der Zähler für die Lücke nichts mehr hinzu.
 - **Schutz vor Zählersprüngen:** Liefert die Box kurzzeitig einen unmöglichen Zählerstand (z. B. 22264 kWh im Tageszähler), bleibt der letzte Wert stehen. Hält der neue Stand 2 Minuten an, wird er übernommen, etwa beim Zurücksetzen der Tageszähler um Mitternacht.
+- **Box nicht erreichbar:** Antwortet die Box länger als drei Abfrageintervalle nicht (Standard: 3 Minuten), werden die Entitäten `unavailable`, statt alte Werte als aktuell zu zeigen. Der DC-Energiezähler zählt für die Ausfallzeit nichts hinzu.
+- **Keine Gruppenauswahl mehr:** Werte, die du nicht brauchst, deaktivierst du am jeweiligen Gerät (Wechselrichter, Batterie, Wallbox, Wärmepumpe, Stromsensor) oder an der einzelnen Entität.
+- **Wallbox ohne Add-on:** Die Integration steuert die Wallbox in jeder Datenquelle selbst, über die Enpal API oder die Wallbox-Seite der Box. Das alte Wallbox Add-on wird nicht mehr genutzt. Läuft es noch, erinnert dich ein Hinweis unter Reparaturen ans Deinstallieren. Schlägt ein Wallbox-Befehl fehl, zeigt die Oberfläche eine Fehlermeldung.
+- **Wallbox:** Leistung und Ströme zeigen bei unbekanntem Wallbox-Status nicht mehr 0.
+- **Debug-Log:** Der InfluxDB-Token steht nicht mehr im Log.
 - **Stabiler beim Neuladen und Entfernen** der Integration.
 
 ## 🧪 Getestet
@@ -49,6 +54,9 @@ _Wird nach Abschluss der Tests ergänzt._
 ## 🔄 Kompatibilität
 
 - Keine Änderungen an Entity-IDs.
+- Ist die Box nicht erreichbar, werden die Entitäten nach drei Abfrageintervallen `unavailable`.
+- Die Auswahl der Sensorgruppen entfällt. Im WebSocket-Modus können dadurch einige neue Sensoren erscheinen.
+- **Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer** oder die Enpal API. Das alte Wallbox Add-on wird nicht mehr genutzt.
 - Bestehende Einträge behalten ihre Datenquelle. WebSocket, HTML und InfluxDB funktionieren weiter. Die Enpal API wird nur angeboten.
 - **Neue Mindestversion: Home Assistant 2024.8.0** (benötigt für die Fortschrittsanzeige beim Abrufen eines neuen Schlüssels).
 

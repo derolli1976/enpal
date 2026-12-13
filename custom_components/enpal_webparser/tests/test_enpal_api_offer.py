@@ -168,7 +168,7 @@ def test_start_in_enpal_api_mode_checks_too(monkeypatch, issues):
 
 
 # ---------------------------------------------------------------------------
-# Legacy wallbox add-on in Enpal API mode
+# Legacy wallbox add-on: not used with any data source any more
 # ---------------------------------------------------------------------------
 
 @pytest_asyncio.fixture
@@ -220,10 +220,10 @@ async def test_uninstalled_addon_clears_issue(monkeypatch, session, issues):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("data_source", ["websocket", "html", "influxdb"])
-async def test_addon_is_fine_with_other_sources(addon, issues, data_source):
+async def test_running_addon_raises_issue_with_every_source(addon, issues, data_source):
     await async_check_legacy_wallbox_addon(MagicMock(), _entry(data_source))
-    assert issues.created == []
-    assert issues.deleted == [legacy_addon_issue_id("e1")]
+    assert [i for i, _ in issues.created] == [legacy_addon_issue_id("e1")]
+    assert issues.deleted == []
 
 
 @pytest.mark.asyncio

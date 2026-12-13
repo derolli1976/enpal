@@ -102,7 +102,6 @@ def test_is_enpal_web_page():
 
 def test_html_mode_issue_depends_on_content(real_html_851):
     """8.51 lacks device tables over HTTP, 8.53 serves them again."""
-    from custom_components.enpal_webparser.const import DEFAULT_GROUPS
     from custom_components.enpal_webparser.sensor import html_mode_lacks_device_data
     from custom_components.enpal_webparser.utils import parse_enpal_html_sensors
 
@@ -114,7 +113,7 @@ def test_html_mode_issue_depends_on_content(real_html_851):
     assert html_mode_lacks_device_data("8.50.1", site_only) is False
     assert html_mode_lacks_device_data(None, site_only) is False
 
-    sensors = parse_enpal_html_sensors(real_html_851, DEFAULT_GROUPS, [])
+    sensors = parse_enpal_html_sensors(real_html_851)
     version = parse_firmware_version(real_html_851)
     assert html_mode_lacks_device_data(version, sensors) == (
         not any(s["group"] != "Site Data" for s in sensors)

@@ -6,7 +6,7 @@
 #
 # Description:
 #   Home Assistant config flow for Enpal Webparser integration.
-#   Provides setup and options dialogs for configuring URL, interval, groups, and wallbox add-on usage.
+#   Provides setup and options dialogs for configuring URL, interval, data source and wallbox control.
 #
 # Author:       Oliver Stock (github.com/derolli1976)
 # License:      MIT
@@ -26,7 +26,6 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.core import callback
-from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     SelectSelector,
@@ -42,9 +41,7 @@ from .enpal_api_flow import (
     entry_data_with_psk,
     skip_next_reload,
 )
-from .wallbox_api import WallboxApiClient
 from .utils import (
-    excluded_groups_from_options,
     firmware_supports_websocket,
     is_enpal_web_page,
     make_id,
@@ -54,7 +51,6 @@ from .utils import (
 from .const import (
     CONF_PSK,
     DATA_SOURCE_ENPAL_API,
-    DEFAULT_GROUPS,
     DEFAULT_INTERVAL,
     DEFAULT_TIMEOUT,
     DEFAULT_URL,
@@ -72,9 +68,6 @@ _LOGGER = logging.getLogger(__name__)
 # order (see resolve_auto_data_source). Labels come from the "selector"
 # section of the translations, so they follow the language of the user.
 DATA_SOURCES = ["auto", DATA_SOURCE_ENPAL_API, "websocket", "influxdb", "html"]
-
-# Data sources whose wallbox control does not need the legacy add-on.
-NATIVE_WALLBOX_DATA_SOURCES = ("websocket", "influxdb", DATA_SOURCE_ENPAL_API)
 
 # Choice in the discovery step that leads to the manual URL entry ("none" was
 # used by earlier versions and is still accepted).
@@ -203,26 +196,13 @@ async def validate_enpal_url(hass, url: str) -> bool:
     return device_messages or enpal_api
 
 
-async def validate_wallbox_api(hass) -> bool:
-    """Validate that the legacy wallbox addon API is reachable.
+def wallbox_firmware_ok(firmware_version: str | None) -> bool:
+    """Whether the wallbox can be controlled without the Enpal API.
 
-    Only needed for HTML mode where we rely on the external addon.
+    The integration then clicks the buttons of the /wallbox page of the box,
+    which needs firmware 8.50 or newer. An unknown version is not rejected.
     """
-    try:
-        api_client = WallboxApiClient(hass, use_native=False)
-        status_data = await api_client.get_status(timeout=15)
-
-        if status_data is None:
-            _LOGGER.warning("[Enpal] Wallbox addon API not reachable")
-            return False
-
-        success = status_data.get("success", False)
-        _LOGGER.info("[Enpal] Wallbox addon API validation result: %s", success)
-        return success is True
-
-    except Exception as e:
-        _LOGGER.warning("[Enpal] Wallbox addon API validation failed: %s", e)
-        return False
+    return firmware_supports_websocket(firmware_version, WEBSOCKET_MIN_FIRMWARE) is not False
 
 
 def get_configure_step_schema(config: dict[str, Any]) -> vol.Schema:
@@ -234,7 +214,6 @@ def get_configure_step_schema(config: dict[str, Any]) -> vol.Schema:
     schema: dict[Any, Any] = {
         vol.Required("interval", default=cast(Any, config["interval"])): int,
         vol.Required("timeout", default=cast(Any, config["timeout"])): vol.All(int, vol.Range(min=10, max=120)),
-        vol.Optional("groups", default=cast(Any, config["groups"])): cv.multi_select(DEFAULT_GROUPS),
         vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
         vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
             DATA_SOURCES, "data_source"
@@ -293,7 +272,7 @@ async def detect_websocket_support(hass, base_url: str) -> bool:
         from .api import EnpalWebSocketClient
         
         _LOGGER.info("[Enpal] Testing WebSocket support for %s", base_url)
-        client = EnpalWebSocketClient(base_url, groups=["Battery"], probe=True)
+        client = EnpalWebSocketClient(base_url, probe=True)
         
         try:
             connected = await client.connect()
@@ -313,14 +292,10 @@ async def detect_websocket_support(hass, base_url: str) -> bool:
 
 def get_default_config(options: dict[str, Any] | None = None) -> dict[str, Any]:
     src = dict(options) if options is not None else {}
-    # Derive the displayed selection from the effective exclusions so groups
-    # added after the entry was created (e.g. ControlBox) show up checked.
-    excluded = excluded_groups_from_options(src) if src else []
     return {
         "url": src.get("url", DEFAULT_URL),
         "interval": src.get("interval", DEFAULT_INTERVAL),
         "timeout": src.get("timeout", DEFAULT_TIMEOUT),
-        "groups": [g for g in DEFAULT_GROUPS if g not in excluded],
         "use_wallbox": src.get("use_wallbox", DEFAULT_USE_WALLBOX),
         "data_source": src.get("data_source", "auto"),  # auto, websocket, html, influxdb
         "wallbox_mode_source": src.get("wallbox_mode_source", "auto"),
@@ -384,54 +359,15 @@ def get_firmware_warning(hass, version: str | None) -> str:
             f"Der WebSocket-Modus benötigt Firmware {min_version} oder neuer. "
             "Aktiviere den WebSocket-Modus nur, wenn deine Box mindestens diese "
             "Firmware hat, sonst funktioniert er wahrscheinlich nicht. "
-            "Nutze in diesem Fall den HTML-Modus."
+            "Nutze in diesem Fall den HTML-Modus. Die Wallbox-Steuerung braucht "
+            "ebenfalls diese Firmware."
         )
     return (
         f"⚠️ Warning: The detected firmware of your Enpal box is {version}. "
         f"WebSocket mode requires firmware {min_version} or newer. "
         "Only enable WebSocket mode if your box has at least this firmware, "
-        "otherwise it will likely not work. Use HTML mode instead."
-    )
-
-
-def get_wallbox_addon_warning(hass, config: dict[str, Any]) -> str:
-    """Build a localized hint to disable the legacy wallbox add-on.
-
-    Shown when wallbox control is enabled with a data source that controls
-    the wallbox natively (WebSocket, InfluxDB, Enpal API), because the legacy
-    add-on ("App") would then send duplicate commands. Returns an empty string
-    when the hint is not relevant.
-    """
-    if not config.get("use_wallbox"):
-        return ""
-    if config.get("data_source") not in NATIVE_WALLBOX_DATA_SOURCES:
-        return ""
-
-    language = hass.config.language or "en"
-    if config.get("data_source") == DATA_SOURCE_ENPAL_API:
-        # The add-on has no use at all with the Enpal API.
-        if language == "de":
-            return (
-                "ℹ️ Hinweis: Mit der Enpal API steuert die Integration die Wallbox "
-                "direkt. Das alte Wallbox Add-on (die \"App\") wird nicht mehr "
-                "unterstützt und nicht mehr gebraucht. Falls es installiert ist, "
-                "deinstalliere es bitte."
-            )
-        return (
-            "ℹ️ Note: With the Enpal API the integration controls the wallbox "
-            "directly. The legacy wallbox add-on (the \"App\") is no longer "
-            "supported or needed. If it is installed, please uninstall it."
-        )
-    if language == "de":
-        return (
-            "ℹ️ Hinweis: Mit dieser Datenquelle steuert die Integration die Wallbox "
-            "direkt. Deaktiviere das alte Wallbox Add-on (die \"App\"), damit keine "
-            "doppelten Befehle gesendet werden."
-        )
-    return (
-        "ℹ️ Note: With this data source the integration controls the wallbox "
-        "directly. Disable the legacy wallbox add-on (the \"App\") to avoid "
-        "sending duplicate commands."
+        "otherwise it will likely not work. Use HTML mode instead. Wallbox "
+        "control needs this firmware as well."
     )
 
 
@@ -463,7 +399,7 @@ async def get_wallbox_source_options(
             if response.status != 200:
                 return options
             html = await response.text()
-        sensors = parse_enpal_html_sensors(html, ["Wallbox"])
+        sensors = parse_enpal_html_sensors(html)
         for sensor in sensors:
             name = sensor.get("name", "")
             key = make_id(name)
@@ -483,7 +419,6 @@ def get_form_schema(
         vol.Required("url", default=cast(Any, config["url"])): str,
         vol.Required("interval", default=cast(Any, config["interval"])): int,
         vol.Required("timeout", default=cast(Any, config["timeout"])): vol.All(int, vol.Range(min=10, max=120)),
-        vol.Optional("groups", default=cast(Any, config["groups"])): cv.multi_select(DEFAULT_GROUPS),
         vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
         vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
             DATA_SOURCES, "data_source"
@@ -564,20 +499,16 @@ async def process_user_input(hass, user_input: dict[str, Any]) -> tuple[dict[str
             errors["data_source"] = error
             return None, errors
 
-    # Validate wallbox addon if HTML mode + wallbox enabled
-    if user_input.get("use_wallbox", False) and data_source == "html":
-        if not await validate_wallbox_api(hass):
-            errors["use_wallbox"] = "wallbox_unreachable"
+    # Without the Enpal API the wallbox is controlled on its page of the box.
+    if user_input.get("use_wallbox", False) and data_source != DATA_SOURCE_ENPAL_API:
+        if not wallbox_firmware_ok(await get_firmware_version(hass, url_checked)):
+            errors["use_wallbox"] = "wallbox_firmware_too_old"
             return None, errors
 
     return {
         "url": url_checked,
         "interval": user_input["interval"],
         "timeout": user_input.get("timeout", DEFAULT_TIMEOUT),
-        "groups": user_input.get("groups", DEFAULT_GROUPS),
-        "excluded_groups": [
-            g for g in DEFAULT_GROUPS if g not in user_input.get("groups", DEFAULT_GROUPS)
-        ],
         "use_wallbox": user_input.get("use_wallbox", False),
         "data_source": data_source,
         "wallbox_mode_source": user_input.get("wallbox_mode_source", "auto"),
@@ -595,11 +526,6 @@ def build_entry_options(url: str, user_input: dict[str, Any], data_source: str) 
         "url": url,
         "interval": user_input["interval"],
         "timeout": user_input.get("timeout", DEFAULT_TIMEOUT),
-        "groups": user_input.get("groups", DEFAULT_GROUPS),
-        "excluded_groups": [
-            g for g in DEFAULT_GROUPS
-            if g not in user_input.get("groups", DEFAULT_GROUPS)
-        ],
         "use_wallbox": user_input.get("use_wallbox", False),
         "data_source": data_source,
         "influx_token": user_input.get("influx_token", ""),
@@ -806,7 +732,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         )
 
     async def async_step_configure(self, user_input=None):
-        """Handle configuration of interval, groups, and wallbox."""
+        """Handle configuration of interval, data source and wallbox."""
         _LOGGER.info("[Enpal] Configure step")
         
         # If coming from discovery or manual, we have the URL
@@ -837,7 +763,6 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             "url": getattr(self, "_url", DEFAULT_URL),
             "interval": DEFAULT_INTERVAL,
             "timeout": DEFAULT_TIMEOUT,
-            "groups": DEFAULT_GROUPS,
             "use_wallbox": DEFAULT_USE_WALLBOX,
             # "auto" tries the Enpal API first; preselect the API itself when
             # it is the only interface the box offers.
@@ -883,10 +808,9 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
                 self._api_host = host_from_url(self._url)
                 return await self.async_step_api_psk()
 
-            # Validate wallbox addon if HTML mode + wallbox enabled
-            if user_input.get("use_wallbox", False) and data_source == "html":
-                if not await validate_wallbox_api(self.hass):
-                    errors["use_wallbox"] = "wallbox_unreachable"
+            # Without the Enpal API the wallbox is controlled on its page of the box.
+            if user_input.get("use_wallbox", False) and not wallbox_firmware_ok(firmware_version):
+                errors["use_wallbox"] = "wallbox_firmware_too_old"
             
             if not errors:
                 
@@ -1015,9 +939,6 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
         firmware_version = await get_firmware_version(self.hass, config["url"])
         firmware_warning = get_firmware_warning(self.hass, firmware_version)
 
-        # Hint to disable the legacy wallbox add-on in WebSocket + wallbox mode.
-        wallbox_addon_warning = get_wallbox_addon_warning(self.hass, config)
-
         return self.async_show_form(
             step_id="init",
             data_schema=get_form_schema(
@@ -1031,6 +952,5 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
             errors=errors,
             description_placeholders={
                 "firmware_warning": firmware_warning,
-                "wallbox_addon_warning": wallbox_addon_warning,
             },
         )

@@ -5,7 +5,7 @@
 #
 # Description:
 #   Shared constants for the Enpal Webparser integration.
-#   Stores domain, default URLs, groups, unit mappings, and wallbox settings.
+#   Stores domain, default URLs, unit mappings, and wallbox settings.
 #
 # Author:       Oliver Stock (github.com/derolli1976)
 # License:      MIT
@@ -44,31 +44,6 @@ CONF_PSK = "psk"
 # Consecutive handshake failures (connection dropped during the handshake or
 # 404 = no PSK set up) before Home Assistant asks for a new PSK (reauth).
 ENPAL_API_AUTH_FAILURE_THRESHOLD = 3
-
-DEFAULT_GROUPS = [
-    "Wallbox",
-    "Battery",
-    "Inverter",
-    "Site Data",
-    "IoTEdgeDevice",
-    "PowerSensor",
-    "Heatpump",
-    "ControlBox",
-]
-
-# Group choices offered by the config flow of all released versions up to
-# 3.0.2/3.0.3b11. Entries without a stored "excluded_groups" option derive
-# their exclusions from this list, so groups added later (e.g. ControlBox)
-# never count as deselected for existing installations.
-LEGACY_GROUP_CHOICES = [
-    "Wallbox",
-    "Battery",
-    "Inverter",
-    "Site Data",
-    "IoTEdgeDevice",
-    "PowerSensor",
-    "Heatpump",
-]
 
 DEFAULT_USE_WALLBOX = False
 
@@ -118,7 +93,7 @@ WALLBOX_MODE_MAP = {
     "smart": "Smart",
 }
 
-# Legacy mapping for backward compatibility (addon used "fast" for "Full")
+# Charge mode names of other sources: "fast" (Enpal API) means "Full"
 WALLBOX_LEGACY_MODE_MAP = {
     "fast": "full",
 }
