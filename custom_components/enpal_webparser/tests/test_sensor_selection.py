@@ -603,13 +603,34 @@ def test_failed_update_accrues_nothing_and_resets_time_base(mock_hass, mock_coor
     assert sensor._value == pytest.approx(0.2)
 
 
-def test_daily_reset_ignores_removed_source(mock_hass):
-    """The source entity being removed (new_state None) must not raise."""
+def test_daily_sensor_follows_the_total_sensor_itself(mock_hass, mock_coordinator):
+    """No entity id: renaming the total sensor must not break the daily value."""
+    from datetime import datetime, timedelta
+
     from custom_components.enpal_webparser.sensor import DailyResetFromEntitySensor
 
-    sensor = DailyResetFromEntitySensor(mock_hass, "sensor.inverter_energy_produced_total_dc")
-    sensor.async_schedule_update_ha_state = Mock()
-    event = Mock()
-    event.data = {"new_state": None}
-    sensor._handle_state_update(event)
-    sensor.async_schedule_update_ha_state.assert_not_called()
+    name = "Inverter: Power DC Total (Huawei)"
+    total = create_sensor_with_mocked_state(mock_hass, mock_coordinator, [name], 60)
+    total._value = 10.0
+    daily = DailyResetFromEntitySensor(mock_hass, total)
+    daily.async_write_ha_state = Mock()
+    unsubscribe = total.add_total_listener(daily._handle_total)
+    t0 = datetime(2026, 3, 1, 12, 0, 0)
+
+    def _update(at, watt):
+        mock_coordinator.data = [{"name": name, "value": watt}]
+        with patch("custom_components.enpal_webparser.sensor.datetime") as mock_dt:
+            mock_dt.now.return_value = at
+            total._handle_coordinator_update()
+
+    _update(t0, 6000)  # total 10.1 kWh: the day starts here
+    assert daily.native_value == 0.0
+    _update(t0 + timedelta(minutes=10), 6000)  # +1 kWh
+    assert daily.native_value == pytest.approx(1.0)
+
+    _update(t0 + timedelta(days=1), 0)  # first update of the next day
+    assert daily.native_value == 0.0
+
+    unsubscribe()  # e.g. the daily entity was removed
+    _update(t0 + timedelta(days=1, minutes=10), 6000)
+    assert daily.native_value == 0.0

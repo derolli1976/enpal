@@ -17,6 +17,7 @@
 # See README.md for setup and usage instructions.
 #
 
+from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
 
@@ -27,7 +28,6 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import (
@@ -40,6 +40,7 @@ from .devices import GROUP_INVERTER, GROUP_WALLBOX, EnpalDeviceEntity
 from .entity_factory import build_sensor_entity
 from .last_known_data import MAX_STALE_INTERVALS, STALE_KEY, LastKnownData, mark_stale
 from .runtime import EnpalConfigEntry
+from .wallbox_api import WALLBOX_MODE_UNIQUE_ID, WALLBOX_STATUS_UNIQUE_ID
 
 from .utils import firmware_supports_websocket, make_id
 
@@ -337,10 +338,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_
     # pre-rendered Site Data card, the inverter sensors arrive a few seconds
     # later via WebSocket push (issue #177). Selecting the source once at
     # setup would therefore always miss them.
-    entities.append(CumulativeEnergySensor(
+    total_energy = CumulativeEnergySensor(
         hass, coordinator, ["Inverter: Power DC Total (Huawei)"], interval
-    ))
-    entities.append(DailyResetFromEntitySensor(hass, "sensor.inverter_energy_produced_total_dc"))
+    )
+    entities.append(total_energy)
+    # Follows the total directly, independent of its (renamable) entity id.
+    entities.append(DailyResetFromEntitySensor(hass, total_energy))
 
     if entry.options.get("use_wallbox", False):
         _LOGGER.info("[Enpal] Wallbox control enabled, setting up sensors")
@@ -463,10 +466,30 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
         self._last_update_time = None  # Track real elapsed time between updates
         self._value = None
         self._last_updated = None
+        self._total_listeners: list[Callable[[float], None]] = []
 
     @property
     def native_value(self) -> StateType:
         return round(self._value or 0.0, 3)
+
+    @callback
+    def add_total_listener(self, listener: Callable[[float], None]) -> Callable[[], None]:
+        """Call *listener* with the total after every update; returns the unsubscribe."""
+        self._total_listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            if listener in self._total_listeners:
+                self._total_listeners.remove(listener)
+
+        return _remove
+
+    @callback
+    def _write_state(self) -> None:
+        self.async_write_ha_state()
+        total = self.native_value
+        for listener in list(self._total_listeners):
+            listener(total)
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -517,7 +540,7 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
             # values. Nothing is known about the gap: accrue nothing and
             # restart the time base, like after a missing reading.
             self._last_update_time = None
-            self.async_write_ha_state()
+            self._write_state()
             return
 
         # If we haven't determined the active source yet, find the first available one
@@ -536,7 +559,7 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
                         "Will keep looking on further updates",
                         ", ".join(self._source_candidates)
                     )
-                self.async_write_ha_state()
+                self._write_state()
                 return
             _LOGGER.info("[Enpal] Using DC power sensor: %s", self._active_source_uid)
         
@@ -583,12 +606,14 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
                 except Exception as e:
                     _LOGGER.warning("[Enpal] Error in energy calculation: %s", e)
                 break
-        self.async_write_ha_state()
+        self._write_state()
 
 class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
+    """Energy produced today, derived from the DC total sensor."""
+
     _enpal_group = GROUP_INVERTER
 
-    def __init__(self, hass: HomeAssistant, source_entity_id: str):
+    def __init__(self, hass: HomeAssistant, source: CumulativeEnergySensor):
         self.hass = hass
         self._attr_name = str("Inverter: Energy produced today (DC)")
         self._attr_unique_id = str("daily_energy_produced_dc_kwh")
@@ -596,7 +621,7 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
         self._attr_state_class = "total"
         self._attr_native_unit_of_measurement = "kWh"
         self._attr_icon = "mdi:calendar-refresh"
-        self._source_entity_id = source_entity_id
+        self._source = source
         self._today_start_value = None
         self._value = 0.0
         self._last_reset = datetime.now().date()
@@ -616,9 +641,7 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
         await RestoreEntity.async_added_to_hass(self)
         # Unsubscribe on removal; otherwise every reload leaves a listener
         # of the old instance behind.
-        self.async_on_remove(async_track_state_change_event(
-            self.hass, self._source_entity_id, self._handle_state_update
-        ))
+        self.async_on_remove(self._source.add_total_listener(self._handle_total))
         last_state = await self.async_get_last_state()
         if last_state and last_state.state not in (None, 'unknown', 'unavailable'):
             try:
@@ -638,16 +661,8 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
             return None
 
     @callback
-    def _handle_state_update(self, event):
+    def _handle_total(self, new_total: float) -> None:
         today = datetime.now().date()
-        new_state = event.data.get("new_state")
-        if new_state is None:  # source entity removed
-            return
-        try:
-            new_total = float(new_state.state)
-        except (TypeError, ValueError):
-            return
-
         if self._today_start_value is None or self._last_reset != today:
             self._today_start_value = new_total
             self._last_reset = today
@@ -655,7 +670,7 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
         else:
             self._value = max(new_total - self._today_start_value, 0)
 
-        self.async_schedule_update_ha_state()
+        self.async_write_ha_state()
 
 
 class WallboxCoordinatorEntity(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
@@ -677,11 +692,11 @@ class WallboxCoordinatorEntity(EnpalDeviceEntity, CoordinatorEntity, SensorEntit
 
 class WallboxModeSensor(WallboxCoordinatorEntity):
     def __init__(self, coordinator):
-        super().__init__(coordinator, "Wallbox Lademodus", "wallbox_mode", "mode")
+        super().__init__(coordinator, "Wallbox Lademodus", WALLBOX_MODE_UNIQUE_ID, "mode")
 
 class WallboxStatusSensor(WallboxCoordinatorEntity):
     def __init__(self, coordinator):
-        super().__init__(coordinator, "Wallbox Status", "wallbox_status", "status")
+        super().__init__(coordinator, "Wallbox Status", WALLBOX_STATUS_UNIQUE_ID, "status")
 
 
 class WallboxNativeSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
@@ -718,12 +733,12 @@ class WallboxNativeSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
 
 class WallboxNativeModeSensor(WallboxNativeSensor):
     def __init__(self, coordinator, source_key):
-        super().__init__(coordinator, "Wallbox Lademodus", "wallbox_mode", source_key)
+        super().__init__(coordinator, "Wallbox Lademodus", WALLBOX_MODE_UNIQUE_ID, source_key)
 
 
 class WallboxNativeStatusSensor(WallboxNativeSensor):
     def __init__(self, coordinator, source_key):
         # Status is compared case-sensitively elsewhere (state == "charging"),
         # so normalize the raw value (e.g. "Charging") to lower case.
-        super().__init__(coordinator, "Wallbox Status", "wallbox_status", source_key, lower=True)
+        super().__init__(coordinator, "Wallbox Status", WALLBOX_STATUS_UNIQUE_ID, source_key, lower=True)
 

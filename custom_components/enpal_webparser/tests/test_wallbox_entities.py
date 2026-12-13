@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 
 from custom_components.enpal_webparser import select as select_platform
 from custom_components.enpal_webparser import switch as switch_platform
@@ -28,8 +29,26 @@ class _States:
         return SimpleNamespace(state=value) if value is not None else None
 
 
-def _hass(values):
-    return SimpleNamespace(states=_States(values))
+class _Registry:
+    """Entity registry stub: unique id -> entity id of renamed entities."""
+
+    def __init__(self, entity_ids):
+        self.entity_ids = dict(entity_ids)
+
+    def async_get_entity_id(self, domain, platform, unique_id):
+        return self.entity_ids.get(unique_id)
+
+
+class _Hass:
+    """Hashable hass stub (er.async_get caches per hass object)."""
+
+    def __init__(self, values, entity_ids):
+        self.states = _States(values)
+        self.data = {er.DATA_REGISTRY: _Registry(entity_ids)}
+
+
+def _hass(values, entity_ids=()):
+    return _Hass(values, entity_ids)
 
 
 @pytest.fixture
@@ -72,6 +91,25 @@ async def test_switch_confirmation_during_the_call_is_not_missed(clock):
     hass.states.values[STATUS] = "connected"  # charging ended later
     await switch.async_update()
     assert switch.is_on is False
+
+
+@pytest.mark.asyncio
+async def test_switch_and_select_follow_renamed_sensors(clock):
+    hass = _hass(
+        {"sensor.carport_status": "charging", "sensor.carport_mode": "solar"},
+        {"wallbox_status": "sensor.carport_status", "wallbox_mode": "sensor.carport_mode"},
+    )
+    api = SimpleNamespace(call_and_refresh_sensors=AsyncMock(return_value=True))
+    switch = _switch(hass, api)
+    select = _select(hass, api)
+    await switch.async_update()
+    await select.async_update()
+    assert switch.is_on is True
+    assert select.current_option == "Solar"
+
+    await switch.async_turn_off()
+    refreshed = api.call_and_refresh_sensors.await_args.kwargs["sensor_entities"]
+    assert refreshed == ["sensor.carport_status", "sensor.carport_mode"]
 
 
 @pytest.mark.asyncio

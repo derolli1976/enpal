@@ -23,7 +23,12 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.helpers.entity import EntityCategory
 
 from .devices import GROUP_WALLBOX, EnpalDeviceEntity
-from .wallbox_api import WallboxApiClient
+from .wallbox_api import (
+    WALLBOX_MODE_UNIQUE_ID,
+    WALLBOX_STATUS_UNIQUE_ID,
+    WallboxApiClient,
+    wallbox_sensor_entity_id,
+)
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -108,7 +113,7 @@ class EnpalWallboxButton(EnpalDeviceEntity, ButtonEntity):
         await self._api_client.call_and_refresh_sensors(
             endpoint,
             sensor_entities=[
-                "sensor.wallbox_lademodus",
-                "sensor.wallbox_status",
+                wallbox_sensor_entity_id(self._hass, WALLBOX_MODE_UNIQUE_ID),
+                wallbox_sensor_entity_id(self._hass, WALLBOX_STATUS_UNIQUE_ID),
             ]
         )

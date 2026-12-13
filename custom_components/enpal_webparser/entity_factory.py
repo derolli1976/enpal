@@ -26,6 +26,7 @@ from .counter_guard import CONFIRM_SECONDS, CounterJumpGuard
 from .devices import EnpalDeviceEntity
 from .last_known_data import STALE_KEY
 from .utils import make_id
+from .wallbox_api import WALLBOX_STATUS_UNIQUE_ID, wallbox_sensor_entity_id
 from .const import ICON_MAP, STATE_CLASS_OVERRIDES
 
 import logging
@@ -180,15 +181,15 @@ class EnpalWallboxPowerSensor(EnpalBaseSensor):
     freeze at their last reading after a charging session ends.
     """
 
-    _WALLBOX_STATUS_ENTITY = "sensor.wallbox_status"
-
     def _known_not_charging(self) -> bool:
         """Whether the wallbox status says for sure that nothing is charging.
 
         A status that is missing, unavailable or unknown (startup, the box
         unreachable) says nothing: the box value stays.
         """
-        status_state = self.hass.states.get(self._WALLBOX_STATUS_ENTITY)
+        status_state = self.hass.states.get(
+            wallbox_sensor_entity_id(self.hass, WALLBOX_STATUS_UNIQUE_ID)
+        )
         return status_state is not None and status_state.state not in (
             "charging", STATE_UNAVAILABLE, STATE_UNKNOWN,
         )
