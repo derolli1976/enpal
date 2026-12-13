@@ -26,6 +26,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -201,11 +202,12 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: EnpalConfigEntry
             token=entry.options.get("influx_token", ""),
             org=entry.options.get("influx_org", ""),
             bucket=entry.options.get("influx_bucket", "solar"),
+            session=async_get_clientsession(hass),
         )
         ir.async_delete_issue(hass, DOMAIN, _html_mode_issue_id(entry))
     else:
         _LOGGER.info("[Enpal] Using HTML client")
-        api_client = EnpalHtmlClient(base_url)
+        api_client = EnpalHtmlClient(base_url, session=async_get_clientsession(hass))
 
     runtime.api_client = api_client
     # Short outages keep the last known values; after a few intervals without

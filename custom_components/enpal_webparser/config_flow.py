@@ -246,6 +246,7 @@ async def validate_influx_settings(hass, url: str, user_input: dict[str, Any]) -
         token=token,
         org=(user_input.get("influx_org") or "enpal").strip(),
         bucket=(user_input.get("influx_bucket") or "solar").strip(),
+        session=async_get_clientsession(hass),
     )
     try:
         if not await client.connect():

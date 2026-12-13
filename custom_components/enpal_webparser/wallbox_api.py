@@ -28,6 +28,7 @@ from typing import Optional
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import DOMAIN
 
@@ -87,7 +88,9 @@ class WallboxApiClient:
         from .api.wallbox_client import WallboxBlazorClient
 
         if self._blazor_client is None:
-            self._blazor_client = WallboxBlazorClient(self._enpal_base_url)
+            self._blazor_client = WallboxBlazorClient(
+                self._enpal_base_url, http_session=async_get_clientsession(self._hass)
+            )
 
         return await self._blazor_client.ensure_fresh_connection()
 

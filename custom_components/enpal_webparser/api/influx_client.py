@@ -120,13 +120,18 @@ class EnpalInfluxClient(EnpalApiClient):
         org: str,
         bucket: str = DEFAULT_INFLUX_BUCKET,
         port: int = DEFAULT_INFLUX_PORT,
+        session: Optional[aiohttp.ClientSession] = None,
     ):
         host = base_url.replace("http://", "").replace("https://", "")
         host = host.split("/")[0].split(":")[0]
         self.influx_url = f"http://{host}:{port}"
-        self._token = token
         self._org = org
         self._bucket = bucket
+        # Sent with every request: the session may be the shared one of Home
+        # Assistant, which must not carry the token. Without a shared session
+        # (tests, scripts) the client opens and closes one of its own.
+        self._auth_headers = {"Authorization": f"Token {token}"}
+        self._shared_session = session
         self.session: Optional[aiohttp.ClientSession] = None
         self.connected = False
 
@@ -138,12 +143,12 @@ class EnpalInfluxClient(EnpalApiClient):
         """Open a session and validate reachability, token and bucket."""
         await self.close()
         try:
-            self.session = aiohttp.ClientSession(
-                headers={"Authorization": f"Token {self._token}"},
+            self.session = self._shared_session or aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(use_dns_cache=False),
             )
             async with self.session.get(
-                f"{self.influx_url}/health", timeout=_QUERY_TIMEOUT
+                f"{self.influx_url}/health", headers=self._auth_headers,
+                timeout=_QUERY_TIMEOUT,
             ) as resp:
                 if resp.status != 200:
                     raise ValueError(f"InfluxDB health check failed: HTTP {resp.status}")
@@ -185,7 +190,9 @@ class EnpalInfluxClient(EnpalApiClient):
 
     async def close(self) -> None:
         self.connected = False
-        if self.session and not self.session.closed:
+        # Never close the shared session of Home Assistant.
+        if (self.session is not None and self.session is not self._shared_session
+                and not self.session.closed):
             try:
                 await self.session.close()
             except Exception:
@@ -209,7 +216,7 @@ class EnpalInfluxClient(EnpalApiClient):
             async with self.session.post(
                 url,
                 data=flux.encode("utf-8"),
-                headers={"Content-Type": "application/vnd.flux"},
+                headers={**self._auth_headers, "Content-Type": "application/vnd.flux"},
                 timeout=_QUERY_TIMEOUT,
             ) as resp:
                 if resp.status == 401:

@@ -44,8 +44,12 @@ class WallboxBlazorClient:
     # the connection but never answers must not block a click or a poll.
     _CONNECT_TIMEOUT = 30
 
-    def __init__(self, base_url: str):
+    def __init__(self, base_url: str, http_session: Optional[aiohttp.ClientSession] = None):
         self.base_url = base_url.rstrip('/')
+        # Shared session of Home Assistant for the plain status GET while the
+        # circuit is down; the circuit itself keeps a session with its own
+        # cookie jar (self.session).
+        self._http_session = http_session
         self.ws: Optional[aiohttp.ClientWebSocketResponse] = None
         self.session: Optional[aiohttp.ClientSession] = None
         self.components: List[ComponentDescriptor] = []
@@ -320,6 +324,8 @@ class WallboxBlazorClient:
         own_session = None
         try:
             session = self.session
+            if session is None or session.closed:
+                session = self._http_session
             if session is None or session.closed:
                 own_session = aiohttp.ClientSession(
                     connector=aiohttp.TCPConnector(use_dns_cache=False),
