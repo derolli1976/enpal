@@ -98,6 +98,11 @@ WALLBOX_LEGACY_MODE_MAP = {
     "fast": "full",
 }
 
+# Seconds the wallbox switch and mode select show a requested state that the
+# wallbox status does not confirm (e.g. "start" without a car plugged in);
+# after that they show the actual state again.
+WALLBOX_PENDING_TIMEOUT = 120
+
 # --- Wallbox native sources (firmware 8.50) ---
 # Since firmware 8.50 the wallbox charge mode and connection state are exposed
 # directly on /deviceMessages (group "Wallbox"). These are the make_id() keys of

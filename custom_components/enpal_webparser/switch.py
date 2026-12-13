@@ -19,11 +19,13 @@
 
 import asyncio
 import logging
+import time
 
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import DOMAIN
+from .const import DOMAIN, WALLBOX_PENDING_TIMEOUT
 from .devices import GROUP_WALLBOX, EnpalDeviceEntity
 from .wallbox_api import WallboxApiClient
 
@@ -60,6 +62,7 @@ class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):
         self._attr_unique_id = "enpal_wallbox_charging_switch"
         self._is_on = False
         self._pending_state = None
+        self._pending_since = 0.0
 
     @property
     def is_on(self):
@@ -82,7 +85,27 @@ class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):
         await self.async_update()
         self.async_write_ha_state()
 
+    def _set_pending(self, state: bool) -> None:
+        self._pending_state = state
+        self._pending_since = time.monotonic()
+
+    def _expire_pending(self) -> None:
+        """Drop a requested state the wallbox status did not confirm in time.
+
+        E.g. "start" accepted, but no car plugged in: the switch would
+        otherwise show ON until the next charge. Home Assistant polls the
+        switch, so this runs at least every 30 seconds.
+        """
+        if (self._pending_state is not None
+                and time.monotonic() - self._pending_since > WALLBOX_PENDING_TIMEOUT):
+            _LOGGER.warning(
+                "[Enpal] The wallbox status did not confirm charging %s within %d s",
+                "start" if self._pending_state else "stop", WALLBOX_PENDING_TIMEOUT,
+            )
+            self._pending_state = None
+
     async def async_update(self):
+        self._expire_pending()
         status_entity = self._hass.states.get("sensor.wallbox_status")
         if not status_entity or status_entity.state in ("unavailable", "unknown", None):
             # Expected during startup: the switch platform is set up before the
@@ -108,26 +131,30 @@ class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs):
         """Turn on the wallbox charging."""
-        success = await self._api_client.call_and_refresh_sensors(
-            "/start",
-            sensor_entities=[
-                "sensor.wallbox_status",
-                "sensor.wallbox_lademodus"
-            ]
-        )
-        if success:
-            self._pending_state = True
-            self.async_write_ha_state()
+        await self._async_request(True, "/start")
 
     async def async_turn_off(self, **kwargs):
         """Turn off the wallbox charging."""
-        success = await self._api_client.call_and_refresh_sensors(
-            "/stop",
-            sensor_entities=[
-                "sensor.wallbox_status",
-                "sensor.wallbox_lademodus"
-            ]
-        )
-        if success:
-            self._pending_state = False
+        await self._async_request(False, "/stop")
+
+    async def _async_request(self, state: bool, action: str) -> None:
+        # Pending before the call: the status refresh at its end can already
+        # confirm the new state. Set afterwards, a confirmation that arrived
+        # during the call was missed and the switch kept the requested state.
+        self._set_pending(state)
+        self.async_write_ha_state()
+        try:
+            success = await self._api_client.call_and_refresh_sensors(
+                action,
+                sensor_entities=[
+                    "sensor.wallbox_status",
+                    "sensor.wallbox_lademodus"
+                ]
+            )
+        except HomeAssistantError:
+            self._pending_state = None
+            self.async_write_ha_state()
+            raise
+        if not success:
+            self._pending_state = None
             self.async_write_ha_state()

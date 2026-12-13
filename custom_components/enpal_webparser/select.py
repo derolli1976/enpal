@@ -19,12 +19,13 @@
 
 import asyncio
 import logging
+import time
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import DOMAIN, WALLBOX_LEGACY_MODE_MAP, WALLBOX_MODE_MAP
+from .const import DOMAIN, WALLBOX_LEGACY_MODE_MAP, WALLBOX_MODE_MAP, WALLBOX_PENDING_TIMEOUT
 from .devices import GROUP_WALLBOX, EnpalDeviceEntity
 from .wallbox_api import WallboxApiClient
 
@@ -65,6 +66,7 @@ class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
         self._attr_options = list(WALLBOX_MODE_MAP.values())
         self._current_option = None
         self._pending_change = None
+        self._pending_since = 0.0
 
     async def async_added_to_hass(self):
         """Register state change listener when entity is added."""
@@ -85,7 +87,21 @@ class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
     def current_option(self) -> str | None:
        return self._pending_change or self._current_option or "Nicht verfügbar"
 
+    def _expire_pending(self) -> None:
+        """Drop a requested mode the wallbox did not confirm in time.
+
+        Home Assistant polls the select, so this runs at least every 30 s.
+        """
+        if (self._pending_change is not None
+                and time.monotonic() - self._pending_since > WALLBOX_PENDING_TIMEOUT):
+            _LOGGER.warning(
+                "[Enpal] The wallbox mode did not change to %s within %d s",
+                self._pending_change, WALLBOX_PENDING_TIMEOUT,
+            )
+            self._pending_change = None
+
     async def async_update(self):
+        self._expire_pending()
         mode_entity = self._hass.states.get("sensor.wallbox_lademodus")
         if not mode_entity or mode_entity.state in ("unavailable", "unknown", None):
             # Expected during startup: the select platform is set up before the
@@ -126,12 +142,13 @@ class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
             return
         
         self._pending_change = option
+        self._pending_since = time.monotonic()
         self.async_write_ha_state()
 
-        # Call API and refresh sensors. The Enpal API client raises when the
-        # box rejects the change; do not keep showing the rejected option.
+        # Call API and refresh sensors. The clients raise when the change
+        # fails; do not keep showing the rejected option.
         try:
-            await self._api_client.call_and_refresh_sensors(
+            success = await self._api_client.call_and_refresh_sensors(
                 f"/set_{key}",
                 sensor_entities=["sensor.wallbox_lademodus"]
             )
@@ -139,3 +156,6 @@ class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
             self._pending_change = None
             self.async_write_ha_state()
             raise
+        if not success:
+            self._pending_change = None
+            self.async_write_ha_state()
