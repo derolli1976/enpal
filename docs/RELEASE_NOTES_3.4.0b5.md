@@ -1,6 +1,6 @@
-# 3.4.0b4 - Beta: Enpal API als neue Datenquelle
+# 3.4.0b5 - Beta: Enpal API als neue Datenquelle
 
-Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b3.
+Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b4.
 
 > ⚠️ **Voraussetzung:** Die Enpal Box braucht eine Firmware, die die Schnittstelle bereits anbietet. Auf älterer Firmware bleibt alles beim Alten: Die automatische Erkennung wählt dann WebSocket oder HTML, und es erscheint kein Hinweis.
 
@@ -8,14 +8,19 @@ Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als D
 
 ---
 
-## 🆕 Neu in b4
+## 🆕 Neu in b5
+
+Ergebnis einer 24-Stunden-Aufzeichnung an einer echten Box:
+
+- **Schutz vor Zählersprüngen (alle Datenquellen):** Die Box lieferte im Test für etwa 15 Sekunden einen falschen Wert: Der Tageszähler der Erzeugung sprang von 1,39 auf 22264,76 kWh und wieder zurück. Im Energy Dashboard wären das 22 MWh Erzeugung an einem Tag gewesen. Der Fehler kommt aus der Box, die Weboberfläche zeigte ihn ebenso. Energiezähler übernehmen solche Sprünge deshalb jetzt in allen Datenquellen nicht mehr, also auch im WebSocket-, HTML- und InfluxDB-Modus. Steigt ein Zähler schneller, als es mit 100 kW möglich wäre, oder fällt er um mehr als 0,1 kWh, bleibt der letzte Wert stehen. Das Attribut `enpal_held_back_value` zeigt den zurückgehaltenen Wert, im Log steht eine Warnung. Hält der neue Stand 2 Minuten an, gilt er als echt, etwa beim Zurücksetzen der Tageszähler um Mitternacht. Die Tageszähler springen dadurch erst etwa 2 Minuten nach Mitternacht auf 0. Ladestand-Werte der Batterie sind davon nicht betroffen.
+
+## 📦 Aus b4
 
 Ergebnisse des ersten Tests an einer echten Box:
 
 - **Warten auf die Box beim Schlüsselabruf:** Nach dem Einschalten antwortet die Box schon auf Ping, ihr Webserver und die Schnittstelle kommen aber erst später. Wer zu früh bestätigte, bekam "Die Enpal Box ist nicht erreichbar", und erneutes Bestätigen half nicht. Jetzt zeigt der Assistent nach dem Bestätigen eine Fortschrittsanzeige und wartet bis zu 1,5 Minuten auf die Box. Sobald das Einrichtungsfenster offen ist, geht es von selbst weiter. Ist die Box erreichbar, das Fenster aber zu, kommt die Meldung schon nach etwa 20 Sekunden.
 - **Kurze Aussetzer überbrückt:** Meldet die Box einen Wert kurz als fehlend, behält die Entität bis zu 60 Sekunden den letzten Wert. Erst danach wird sie `unavailable`. Anlass: Die Box verwirft den Zähler für den Netzbezug bei höherem Bezug immer wieder für einige Sekunden, die Entität flackerte deshalb.
 - **Gesamtverbrauch berechnet:** Bei Anlagen mit Huawei-Wechselrichter liefert die Box den Gesamtverbrauch (`Energy.Consumption.Total.Lifetime`) nicht. Die Integration berechnet ihn jetzt wie die Weboberfläche der Box: Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung. Er landet in der bisherigen Entität, das Energy Dashboard läuft weiter. Der Zähler sinkt nie, auch wenn die einzelnen Werte zeitversetzt ankommen oder die Box zwischendurch für einzelne Pakete doch einen eigenen Wert schickt.
-- **Schutz vor Zählersprüngen (alle Datenquellen):** Die Box lieferte im Test für etwa 15 Sekunden einen falschen Wert: Der Tageszähler der Erzeugung sprang von 1,39 auf 22264,76 kWh und wieder zurück. Im Energy Dashboard wären das 22 MWh Erzeugung an einem Tag gewesen. Energiezähler übernehmen solche Sprünge jetzt nicht mehr. Steigt ein Zähler schneller, als es mit 100 kW möglich wäre, oder fällt er deutlich, bleibt der letzte Wert stehen. Das Attribut `enpal_held_back_value` zeigt den zurückgehaltenen Wert, im Log steht eine Warnung. Hält der neue Stand 2 Minuten an, gilt er als echt, etwa beim Zurücksetzen der Tageszähler um Mitternacht. Die Tageszähler springen dadurch erst etwa 2 Minuten nach Mitternacht auf 0. Ladestand-Werte der Batterie sind davon nicht betroffen.
 - **Klarere Meldungen:** "Box nicht erreichbar" und "Einrichtungsfenster nicht offen" sagen jetzt, dass man nach dem Hochfahren der Box kurz warten und erneut bestätigen kann. Fällt die Box im letzten Schritt weg, kehrt der Assistent zur Prüfung des Fensters zurück, statt "0:00" Restzeit anzuzeigen.
 - **Test-Werkzeug:** `capture` schreibt zu jedem Eintrag die Uhrzeit, für längere Mitschnitte.
 
@@ -83,12 +88,14 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 ## 🧪 Bekannte Einschränkungen der Beta
 
 - Die Abläufe sind gegen einen nachgebauten Server und in Home Assistant 2026.12 getestet. An einer Box mit Entwickler-Firmware sind Erkennung, Hinweis unter Reparaturen, Schlüsselabruf und Datenstrom geprüft. Rückmeldungen von weiteren Boxen sind sehr willkommen.
+- Der Schutz vor Zählersprüngen ist mit 24 Stunden aufgezeichneter Daten einer Huawei-Anlage geprüft. Dabei hielt er nur den falschen Wert und das Zurücksetzen um Mitternacht zurück. Wer einen Zähler sieht, der hängen bleibt, findet den zurückgehaltenen Wert im Attribut `enpal_held_back_value` und im Log. Rückmeldungen dazu sind besonders willkommen, auch aus dem WebSocket-, HTML- und InfluxDB-Modus.
 - Firmware mit dem Kartenlayout vor 8.51 zeigt einige Werte (z. B. Phasenleistungen) in zwei Karten; die Schnittstelle liefert jeden Wert nur einmal. Betroffen sind nur ältere Layouts.
 
 ## 🔄 Kompatibilität
 
 - Keine Änderungen an Entity-IDs
-- WebSocket-, HTML- und InfluxDB-Modus unverändert. Bestehende Einträge behalten ihre Datenquelle, die Umstellung auf die Enpal API wird nur angeboten.
+- Energiezähler aller Datenquellen halten unplausible Sprünge zurück. Tageszähler gehen deshalb erst etwa 2 Minuten nach Mitternacht auf 0.
+- WebSocket-, HTML- und InfluxDB-Modus sonst unverändert. Bestehende Einträge behalten ihre Datenquelle, die Umstellung auf die Enpal API wird nur angeboten.
 - "Automatisch erkennen" wählt jetzt die Enpal API, wenn die Box sie anbietet
 - Neue Abhängigkeit: `noiseprotocol==0.3.1` (wird von Home Assistant automatisch installiert)
 - **Neue Mindestversion: Home Assistant 2024.8.0** (für die Fortschrittsanzeige beim Schlüsselabruf)
