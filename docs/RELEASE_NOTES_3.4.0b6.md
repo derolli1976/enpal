@@ -1,6 +1,6 @@
-# 3.4.0b5 - Beta: Enpal API als neue Datenquelle
+# 3.4.0b6 - Beta: Enpal API als neue Datenquelle
 
-Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b4.
+Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b5.
 
 > ⚠️ **Voraussetzung:** Die Enpal Box braucht eine Firmware, die die Schnittstelle bereits anbietet. Auf älterer Firmware bleibt alles beim Alten: Die automatische Erkennung wählt dann WebSocket oder HTML, und es erscheint kein Hinweis.
 
@@ -8,7 +8,16 @@ Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als D
 
 ---
 
-## 🆕 Neu in b5
+## 🆕 Neu in b6
+
+Ergebnis eines Code-Reviews:
+
+- **Box nicht erreichbar: Entitäten werden `unavailable` (alle Datenquellen):** Bisher zeigten alle Entitäten nach einem fehlgeschlagenen Abruf den letzten Wert weiter an, solange die Box weg war, auch über Stunden. Der berechnete DC-Energiezähler rechnete dabei die letzte Leistung weiter hoch: War die Box nachts nicht erreichbar, stand am Morgen Erzeugung im Energy Dashboard, die es nie gab. Jetzt überbrückt die Integration nur kurze Aussetzer: Kommen länger als drei Abfrageintervalle (Standard: 3 Minuten) keine neuen Werte, werden die Entitäten `unavailable`, bis die Box wieder antwortet. Während der Überbrückung zählt der DC-Energiezähler nichts hinzu. Das gilt auch für den Wallbox-Status im Add-on-Betrieb.
+- **Keine Auswahl der Sensorgruppen mehr:** Wechselrichter, Batterie, Wallbox, Wärmepumpe und Stromsensor sind seit 3.3.0 eigene Geräte. Werte, die du nicht brauchst, deaktivierst du am Gerät oder an der einzelnen Entität. Die Auswahl der Sensorgruppen in Einrichtung und Optionen entfällt deshalb. Sie hatte ohnehin keine Wirkung: Auch Entitäten abgewählter Gruppen wurden aktiviert angelegt. Du musst nichts tun, eine gespeicherte Auswahl wird ignoriert. Im WebSocket-Modus schaltet die Integration jetzt die ausgeblendeten Werte aller Karten frei. Wer Gruppen abgewählt hatte, bekommt dadurch eventuell einige neue Sensoren.
+- **Wallbox-Leistung bei unbekanntem Status:** Leistung und Ströme der Wallbox zeigten 0, sobald der Wallbox-Status `unavailable` oder `unknown` war, etwa beim Start von Home Assistant, auch während ein Auto lud. Die 0 gilt jetzt nur noch, wenn der Status sicher meldet, dass nicht geladen wird.
+- **InfluxDB-Token nicht mehr im Debug-Log:** Mit aktiviertem Debug-Log stand der InfluxDB-Token im Log. Die Optionen stehen weiterhin in den Diagnosedaten, dort ohne Token und Schlüssel.
+
+## 📦 Aus b5
 
 Ergebnis einer 24-Stunden-Aufzeichnung an einer echten Box:
 
@@ -95,6 +104,8 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 
 - Keine Änderungen an Entity-IDs
 - Energiezähler aller Datenquellen halten unplausible Sprünge zurück. Tageszähler gehen deshalb erst etwa 2 Minuten nach Mitternacht auf 0.
+- Ist die Box länger als drei Abfrageintervalle (Standard: 3 Minuten) nicht erreichbar, werden die Entitäten `unavailable`. Bisher blieb der letzte Wert stehen.
+- Die Auswahl der Sensorgruppen entfällt. Im WebSocket-Modus können dadurch einige neue Sensoren erscheinen.
 - WebSocket-, HTML- und InfluxDB-Modus sonst unverändert. Bestehende Einträge behalten ihre Datenquelle, die Umstellung auf die Enpal API wird nur angeboten.
 - "Automatisch erkennen" wählt jetzt die Enpal API, wenn die Box sie anbietet
 - Neue Abhängigkeit: `noiseprotocol==0.3.1` (wird von Home Assistant automatisch installiert)
