@@ -1,6 +1,6 @@
 """HTML client for Enpal Box using existing HTML parser"""
 import logging
-from typing import Dict, List, Any
+from typing import Dict, Any
 import aiohttp
 from bs4 import BeautifulSoup
 
@@ -12,18 +12,14 @@ _LOGGER = logging.getLogger(__name__)
 class EnpalHtmlClient(EnpalApiClient):
     """HTML parser client for Enpal Box (legacy/fallback mode)"""
     
-    def __init__(self, base_url: str, groups: List[str], excluded_groups: List[str] = None):
+    def __init__(self, base_url: str):
         """
         Initialize HTML client.
         
         Args:
             base_url: Base URL of Enpal Box (e.g., http://192.168.1.100)
-            groups: List of sensor groups to parse
-            excluded_groups: Groups whose entities default to disabled
         """
         self.base_url = base_url.rstrip('/')
-        self.groups = groups
-        self.excluded_groups = list(excluded_groups or [])
         self.session: aiohttp.ClientSession = None
         self.connected: bool = False
         # Firmware version parsed from the last fetched page (e.g. "8.51.0").
@@ -83,7 +79,7 @@ class EnpalHtmlClient(EnpalApiClient):
                 from utils import parse_enpal_html_sensors, parse_firmware_version
 
             self.firmware_version = parse_firmware_version(html)
-            sensors = parse_enpal_html_sensors(html, self.groups, self.excluded_groups)
+            sensors = parse_enpal_html_sensors(html)
             
             _LOGGER.info(
                 "[Enpal HTML Client] Parsed %d sensors from HTML",

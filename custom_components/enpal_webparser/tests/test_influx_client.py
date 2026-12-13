@@ -115,16 +115,6 @@ def test_system_state_expands_into_split_sensors(sensors_by_id):
     assert sensors_by_id["inverter_system_state_standby"]["value"] == "off"
 
 
-def test_excluded_groups_only_disable(rows):
-    client = EnpalInfluxClient(
-        "http://192.168.1.50", token="t", org="enpal",
-        excluded_groups=["IoTEdgeDevice"],
-    )
-    by_id = {make_id(s["name"]): s for s in client.sensors_from_rows(rows)}
-    assert by_id["iotedgedevice_cpu_load"]["enabled"] is False
-    assert by_id["inverter_power_dc_total"]["enabled"] is True
-
-
 def test_no_value_longer_than_255(client, rows):
     for sensor in client.sensors_from_rows(rows):
         assert len(str(sensor["value"])) <= 255

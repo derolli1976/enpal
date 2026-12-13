@@ -5,7 +5,6 @@ import pytest
 from pathlib import Path
 
 from custom_components.enpal_webparser.utils import parse_enpal_html_sensors, make_id
-from custom_components.enpal_webparser.const import DEFAULT_GROUPS
 
 
 def test_parse_real_heatpump_html():
@@ -19,20 +18,11 @@ def test_parse_real_heatpump_html():
     with open(html_path, 'r', encoding='utf-8') as f:
         html_content = f.read()
     
-    # Parse only Heatpump group; other groups are parsed too but disabled.
-    all_sensors = parse_enpal_html_sensors(
-        html_content, groups=["Heatpump"],
-        excluded_groups=[g for g in DEFAULT_GROUPS if g != "Heatpump"],
-    )
+    all_sensors = parse_enpal_html_sensors(html_content)
     sensors = [s for s in all_sensors if s["group"] == "Heatpump"]
-    others = [s for s in all_sensors if s["group"] != "Heatpump"]
 
     # Verify we found sensors
     assert len(sensors) > 0, "Should find Heatpump sensors in the HTML"
-
-    # Heatpump entities are enabled, all other known groups default to disabled.
-    assert all(s["enabled"] for s in sensors)
-    assert others and all(not s["enabled"] for s in others)
     
     # Check for expected sensors (note: no colon between group and sensor name)
     sensor_names = [s['name'] for s in sensors]
@@ -61,7 +51,7 @@ def test_heatpump_sensor_values():
     with open(html_path, 'r', encoding='utf-8') as f:
         html_content = f.read()
     
-    sensors = parse_enpal_html_sensors(html_content, groups=["Heatpump"])
+    sensors = parse_enpal_html_sensors(html_content)
     
     # Create a dict for easier lookup
     sensor_dict = {s['name']: s for s in sensors}
@@ -111,7 +101,7 @@ def test_heatpump_with_all_groups():
         html_content = f.read()
     
     # Parse all groups
-    sensors = parse_enpal_html_sensors(html_content, DEFAULT_GROUPS)
+    sensors = parse_enpal_html_sensors(html_content)
     
     # Count sensors by group
     groups = {}
@@ -144,7 +134,7 @@ def test_heatpump_sensor_unique_ids():
     with open(html_path, 'r', encoding='utf-8') as f:
         html_content = f.read()
     
-    sensors = parse_enpal_html_sensors(html_content, groups=["Heatpump"])
+    sensors = parse_enpal_html_sensors(html_content)
     
     # Expected unique IDs based on sensor names
     expected_ids = [

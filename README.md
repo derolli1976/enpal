@@ -53,7 +53,7 @@ Eine Home Assistant Integration für Enpal Solaranlagen. Sie liest die Daten lok
 
 3. Dem Assistenten folgen. "Automatisch erkennen" sucht die Box und wählt die Datenquelle.
 
-Sensor-Gruppen, Datenquelle und Wallbox-Steuerung kannst du später über das Zahnrad der Integration ändern. Abgewählte Gruppen bleiben als deaktivierte Entitäten erhalten.
+Datenquelle und Wallbox-Steuerung kannst du später über das Zahnrad der Integration ändern. Wechselrichter, Batterie, Wallbox, Wärmepumpe und Leistungsmesser erscheinen als eigene Geräte. Brauchst du die Werte eines Geräts nicht, deaktivierst du das Gerät oder einzelne Entitäten direkt in Home Assistant.
 
 ---
 

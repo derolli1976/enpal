@@ -2,13 +2,6 @@
 Test for Heatpump sensor group support.
 """
 from custom_components.enpal_webparser.utils import parse_enpal_html_sensors
-from custom_components.enpal_webparser.const import DEFAULT_GROUPS
-
-
-def test_heatpump_group_in_default_groups():
-    """Test that Heatpump is included in DEFAULT_GROUPS."""
-    assert "Heatpump" in DEFAULT_GROUPS, "Heatpump should be in DEFAULT_GROUPS"
-    print("✓ Heatpump is included in DEFAULT_GROUPS")
 
 
 def test_parse_heatpump_sensors():
@@ -63,8 +56,7 @@ def test_parse_heatpump_sensors():
     </html>
     """
     
-    # Parse with Heatpump group
-    sensors = parse_enpal_html_sensors(html, groups=["Heatpump"])
+    sensors = parse_enpal_html_sensors(html)
     
     # Verify sensors were found
     assert len(sensors) > 0, "Should find Heatpump sensors"
@@ -86,38 +78,6 @@ def test_parse_heatpump_sensors():
         print(f"  - {sensor['name']} = {sensor['value']}")
 
 
-def test_heatpump_sensors_not_parsed_when_group_not_selected():
-    """Test that Heatpump sensors are ignored when group is not selected."""
-    html = """
-    <!DOCTYPE html>
-    <html>
-    <body>
-        <div class="card mb-4">
-            <div class="card-header"><h2>Heatpump</h2></div>
-            <div class="card-body">
-                <table class="table table-bordered table-striped">
-                    <tbody>
-                        <tr>
-                            <td>Heatpump.Power.Consumption.Total</td>
-                            <td>0.02kW</td>
-                            <td>11/07/2025 18:05:16</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </body>
-    </html>
-    """
-    
-    # Parse WITHOUT Heatpump group
-    sensors = parse_enpal_html_sensors(html, groups=["Battery", "Inverter"])
-    
-    # Should find no sensors
-    assert len(sensors) == 0, "Should not find Heatpump sensors when group not selected"
-    print("✓ Heatpump sensors correctly ignored when group not selected")
-
-
 if __name__ == "__main__":
     # Run tests directly
     print("=" * 80)
@@ -125,9 +85,7 @@ if __name__ == "__main__":
     print("=" * 80)
     
     try:
-        test_heatpump_group_in_default_groups()
         test_parse_heatpump_sensors()
-        test_heatpump_sensors_not_parsed_when_group_not_selected()
         print("\n" + "=" * 80)
         print("All Heatpump tests PASSED ✓")
         print("=" * 80)

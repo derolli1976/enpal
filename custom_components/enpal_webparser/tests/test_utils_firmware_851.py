@@ -11,9 +11,6 @@ from custom_components.enpal_webparser.utils import (
     parse_firmware_version,
 )
 
-GROUPS = ["Site Data", "IoTEdgeDevice", "Inverter", "Battery", "PowerSensor", "Wallbox"]
-
-
 def _by_id(sensors):
     return {make_id(s["name"]): s for s in sensors}
 
@@ -25,7 +22,7 @@ def test_firmware_version_is_detected(real_html_851):
 
 
 def test_note_rows_are_not_parsed_as_values(real_html_851):
-    sensors = parse_enpal_html_sensors(real_html_851, groups=GROUPS)
+    sensors = parse_enpal_html_sensors(real_html_851)
 
     assert sensors
     for sensor in sensors:
@@ -38,7 +35,7 @@ def test_note_rows_are_not_parsed_as_values(real_html_851):
 
 def test_sensor_without_value_is_omitted(real_html_851):
     """Cpu.Load only has a validation note, so no sensor must be produced."""
-    sensors = _by_id(parse_enpal_html_sensors(real_html_851, groups=GROUPS))
+    sensors = _by_id(parse_enpal_html_sensors(real_html_851))
 
     assert "iotedgedevice_cpu_load" not in sensors
     assert "iotedgedevice_memory_usage" not in sensors
@@ -46,7 +43,7 @@ def test_sensor_without_value_is_omitted(real_html_851):
 
 
 def test_values_and_units_are_still_parsed(real_html_851):
-    sensors = _by_id(parse_enpal_html_sensors(real_html_851, groups=GROUPS))
+    sensors = _by_id(parse_enpal_html_sensors(real_html_851))
 
     power_dc = sensors["inverter_power_dc_total_huawei"]
     assert power_dc["value"] == "768"
@@ -60,7 +57,7 @@ def test_values_and_units_are_still_parsed(real_html_851):
 
 
 def test_renamed_inverter_keys_keep_their_legacy_ids(real_html_851):
-    sensors = _by_id(parse_enpal_html_sensors(real_html_851, groups=["Inverter"]))
+    sensors = _by_id(parse_enpal_html_sensors(real_html_851))
 
     # Power.AC.Phase.A.Inverter must not create a second entity.
     assert "inverter_power_ac_phase_a" in sensors
@@ -77,7 +74,7 @@ def test_renamed_inverter_keys_keep_their_legacy_ids(real_html_851):
 
 def test_inverter_system_state_is_expanded(real_html_851):
     """8.51 renders the state as a readable list instead of one raw bitfield."""
-    sensors = _by_id(parse_enpal_html_sensors(real_html_851, groups=["Inverter"]))
+    sensors = _by_id(parse_enpal_html_sensors(real_html_851))
 
     assert sensors["inverter_system_state_decimal"]["value"] == "6"
     assert sensors["inverter_system_state_flags"]["value"] == (
@@ -88,7 +85,7 @@ def test_inverter_system_state_is_expanded(real_html_851):
 
 
 def test_wallbox_status_source_is_still_detected(real_html_851):
-    sensors = _by_id(parse_enpal_html_sensors(real_html_851, groups=["Wallbox"]))
+    sensors = _by_id(parse_enpal_html_sensors(real_html_851))
 
     assert sensors["status_wallbox_connector_1"]["value"] == "Preparing"
     assert sensors["wallbox_mode_charge_connector_1"]["value"] == "Fast"
@@ -96,7 +93,7 @@ def test_wallbox_status_source_is_still_detected(real_html_851):
 
 def test_calculated_current_sensors_are_added(real_html_851):
     """8.51 still omits Current.Phase.*, so they must be derived from P and U."""
-    sensors = _by_id(parse_enpal_html_sensors(real_html_851, groups=GROUPS))
+    sensors = _by_id(parse_enpal_html_sensors(real_html_851))
 
     for phase in ("a", "b", "c"):
         current = sensors[f"powersensor_current_phase_{phase}"]

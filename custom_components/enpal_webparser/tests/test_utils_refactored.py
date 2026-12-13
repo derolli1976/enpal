@@ -26,8 +26,7 @@ def sample_html():
     '''
 
 def test_parse_enpal_html_sensors_returns_expected_sensors(sample_html):
-    groups = ["Wechselrichter", "Batterie"]
-    sensors = parse_enpal_html_sensors(sample_html, groups)
+    sensors = parse_enpal_html_sensors(sample_html)
 
     assert len(sensors) == 3
 
@@ -41,17 +40,6 @@ def test_parse_enpal_html_sensors_returns_expected_sensors(sample_html):
         assert "unit" in sensor
         assert "device_class" in sensor
         assert "enpal_last_update" in sensor
-        assert sensor["enabled"] is True
-
-def test_ignores_cards_not_in_groups(sample_html):
-    """Deselected groups are still parsed; their entities default to disabled."""
-    sensors = parse_enpal_html_sensors(
-        sample_html, groups=["Wechselrichter"], excluded_groups=["Batterie"]
-    )
-    assert len(sensors) == 3
-    by_group = {s["group"]: s for s in sensors}
-    assert by_group["Wechselrichter"]["enabled"] is True
-    assert by_group["Batterie"]["enabled"] is False
 
 def test_handles_invalid_timestamp_gracefully():
     html = '''
@@ -63,6 +51,6 @@ def test_handles_invalid_timestamp_gracefully():
       </table>
     </div>
     '''
-    sensors = parse_enpal_html_sensors(html, groups=["Testgruppe"])
+    sensors = parse_enpal_html_sensors(html)
     assert len(sensors) == 1
     assert sensors[0]["enpal_last_update"] == "ungültig"

@@ -26,7 +26,6 @@ def runtime(monkeypatch):
             "url": "http://enpal.test/deviceMessages",
             "data_source": "websocket",
             "interval": 60,
-            "groups": ["Wallbox"],
             "use_wallbox": True,
         },
         async_on_unload=Mock(),

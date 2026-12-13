@@ -125,19 +125,11 @@ class EnpalWebSocketClient(EnpalApiClient):
     # Keep-alive ping interval (seconds) — matches Blazor Server expectation
     _PING_INTERVAL = 15
 
-    def __init__(self, base_url: str, groups: List[str] = None, excluded_groups: List[str] = None,
-                 probe: bool = False):
+    def __init__(self, base_url: str, probe: bool = False):
         self.base_url = base_url.rstrip('/')
         # Probe connections (data source detection) expect to fail on boxes
         # without the WebSocket interface; their failure is logged at debug.
         self._probe = probe
-        self.groups = groups or [
-            'Battery', 'Inverter', 'IoTEdgeDevice',
-            'PowerSensor', 'Wallbox', 'Site Data', 'Heatpump', 'ControlBox',
-        ]
-        # Deselected groups: their sensors are still parsed and created, but
-        # the resulting entities default to disabled in the registry.
-        self.excluded_groups = list(excluded_groups or [])
         self.ws: Optional[aiohttp.ClientWebSocketResponse] = None
         self.session: Optional[aiohttp.ClientSession] = None
         self.components: List[ComponentDescriptor] = []
@@ -355,7 +347,7 @@ class EnpalWebSocketClient(EnpalApiClient):
                 raise ValueError(f"HTTP {resp.status} from {url}")
             html = await resp.text()
 
-        sensors = parse_enpal_html_sensors(html, self.groups, self.excluded_groups)
+        sensors = parse_enpal_html_sensors(html)
         _LOGGER.debug("[Enpal WebSocket] Scraped %d sensors from /deviceMessages", len(sensors))
         return sensors
 
@@ -755,7 +747,6 @@ class EnpalWebSocketClient(EnpalApiClient):
         text = re.sub(r"<[^>]+>", " ", value)
 
         created = 0
-        enabled = group not in self.excluded_groups
         prefix = f"{group}: "
         # The HTML parser keeps the base sensor alongside the split sensors
         # (truncated to a valid state length). Mirror that here, otherwise
@@ -766,7 +757,6 @@ class EnpalWebSocketClient(EnpalApiClient):
             "value": re.sub(r"\s+", " ", text).strip()[:240],
             "unit": None,
             "device_class": None,
-            "enabled": enabled,
             "enpal_last_update": row.get("timestamp"),
             "group": group,
         }
@@ -793,7 +783,6 @@ class EnpalWebSocketClient(EnpalApiClient):
             elif not indices:
                 sensor["group"] = group
                 sensor["raw_key"] = raw_key
-                sensor["enabled"] = enabled
                 idx = len(self._baseline)
                 self._baseline.append(sensor)
                 for sensor_id in ids:
@@ -806,8 +795,7 @@ class EnpalWebSocketClient(EnpalApiClient):
 
         The row carries no group, so it is restored from the static
         ``SENSOR_KEY_GROUPS`` table. Keys without a known group land in
-        "Uncategorized" so the reading is available immediately; deselected
-        groups only make the entity default to disabled.
+        "Uncategorized" so the reading is available immediately.
         """
         from ..utils import (
             make_id,
@@ -844,7 +832,6 @@ class EnpalWebSocketClient(EnpalApiClient):
             "value": value_clean,
             "unit": unit,
             "device_class": device_class,
-            "enabled": group not in self.excluded_groups,
             "enpal_last_update": row.get("timestamp"),
             "group": group,
             "raw_key": raw_key,
@@ -882,7 +869,6 @@ class EnpalWebSocketClient(EnpalApiClient):
             dom_id: handler_id
             for dom_id, handler_id in extract_event_handlers(raw).items()
             if dom_id.startswith(_TOGGLE_ID_PREFIXES)
-            and dom_id.split("_", 1)[1] not in self.excluded_groups
         }
 
         if named:

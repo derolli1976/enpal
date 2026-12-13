@@ -6,7 +6,7 @@
 #
 # Description:
 #   Home Assistant config flow for Enpal Webparser integration.
-#   Provides setup and options dialogs for configuring URL, interval, groups, and wallbox add-on usage.
+#   Provides setup and options dialogs for configuring URL, interval, data source and wallbox control.
 #
 # Author:       Oliver Stock (github.com/derolli1976)
 # License:      MIT
@@ -26,7 +26,6 @@ import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.core import callback
-from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     SelectSelector,
@@ -44,7 +43,6 @@ from .enpal_api_flow import (
 )
 from .wallbox_api import WallboxApiClient
 from .utils import (
-    excluded_groups_from_options,
     firmware_supports_websocket,
     is_enpal_web_page,
     make_id,
@@ -54,7 +52,6 @@ from .utils import (
 from .const import (
     CONF_PSK,
     DATA_SOURCE_ENPAL_API,
-    DEFAULT_GROUPS,
     DEFAULT_INTERVAL,
     DEFAULT_TIMEOUT,
     DEFAULT_URL,
@@ -234,7 +231,6 @@ def get_configure_step_schema(config: dict[str, Any]) -> vol.Schema:
     schema: dict[Any, Any] = {
         vol.Required("interval", default=cast(Any, config["interval"])): int,
         vol.Required("timeout", default=cast(Any, config["timeout"])): vol.All(int, vol.Range(min=10, max=120)),
-        vol.Optional("groups", default=cast(Any, config["groups"])): cv.multi_select(DEFAULT_GROUPS),
         vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
         vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
             DATA_SOURCES, "data_source"
@@ -293,7 +289,7 @@ async def detect_websocket_support(hass, base_url: str) -> bool:
         from .api import EnpalWebSocketClient
         
         _LOGGER.info("[Enpal] Testing WebSocket support for %s", base_url)
-        client = EnpalWebSocketClient(base_url, groups=["Battery"], probe=True)
+        client = EnpalWebSocketClient(base_url, probe=True)
         
         try:
             connected = await client.connect()
@@ -313,14 +309,10 @@ async def detect_websocket_support(hass, base_url: str) -> bool:
 
 def get_default_config(options: dict[str, Any] | None = None) -> dict[str, Any]:
     src = dict(options) if options is not None else {}
-    # Derive the displayed selection from the effective exclusions so groups
-    # added after the entry was created (e.g. ControlBox) show up checked.
-    excluded = excluded_groups_from_options(src) if src else []
     return {
         "url": src.get("url", DEFAULT_URL),
         "interval": src.get("interval", DEFAULT_INTERVAL),
         "timeout": src.get("timeout", DEFAULT_TIMEOUT),
-        "groups": [g for g in DEFAULT_GROUPS if g not in excluded],
         "use_wallbox": src.get("use_wallbox", DEFAULT_USE_WALLBOX),
         "data_source": src.get("data_source", "auto"),  # auto, websocket, html, influxdb
         "wallbox_mode_source": src.get("wallbox_mode_source", "auto"),
@@ -463,7 +455,7 @@ async def get_wallbox_source_options(
             if response.status != 200:
                 return options
             html = await response.text()
-        sensors = parse_enpal_html_sensors(html, ["Wallbox"])
+        sensors = parse_enpal_html_sensors(html)
         for sensor in sensors:
             name = sensor.get("name", "")
             key = make_id(name)
@@ -483,7 +475,6 @@ def get_form_schema(
         vol.Required("url", default=cast(Any, config["url"])): str,
         vol.Required("interval", default=cast(Any, config["interval"])): int,
         vol.Required("timeout", default=cast(Any, config["timeout"])): vol.All(int, vol.Range(min=10, max=120)),
-        vol.Optional("groups", default=cast(Any, config["groups"])): cv.multi_select(DEFAULT_GROUPS),
         vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
         vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
             DATA_SOURCES, "data_source"
@@ -574,10 +565,6 @@ async def process_user_input(hass, user_input: dict[str, Any]) -> tuple[dict[str
         "url": url_checked,
         "interval": user_input["interval"],
         "timeout": user_input.get("timeout", DEFAULT_TIMEOUT),
-        "groups": user_input.get("groups", DEFAULT_GROUPS),
-        "excluded_groups": [
-            g for g in DEFAULT_GROUPS if g not in user_input.get("groups", DEFAULT_GROUPS)
-        ],
         "use_wallbox": user_input.get("use_wallbox", False),
         "data_source": data_source,
         "wallbox_mode_source": user_input.get("wallbox_mode_source", "auto"),
@@ -595,11 +582,6 @@ def build_entry_options(url: str, user_input: dict[str, Any], data_source: str) 
         "url": url,
         "interval": user_input["interval"],
         "timeout": user_input.get("timeout", DEFAULT_TIMEOUT),
-        "groups": user_input.get("groups", DEFAULT_GROUPS),
-        "excluded_groups": [
-            g for g in DEFAULT_GROUPS
-            if g not in user_input.get("groups", DEFAULT_GROUPS)
-        ],
         "use_wallbox": user_input.get("use_wallbox", False),
         "data_source": data_source,
         "influx_token": user_input.get("influx_token", ""),
@@ -806,7 +788,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         )
 
     async def async_step_configure(self, user_input=None):
-        """Handle configuration of interval, groups, and wallbox."""
+        """Handle configuration of interval, data source and wallbox."""
         _LOGGER.info("[Enpal] Configure step")
         
         # If coming from discovery or manual, we have the URL
@@ -837,7 +819,6 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             "url": getattr(self, "_url", DEFAULT_URL),
             "interval": DEFAULT_INTERVAL,
             "timeout": DEFAULT_TIMEOUT,
-            "groups": DEFAULT_GROUPS,
             "use_wallbox": DEFAULT_USE_WALLBOX,
             # "auto" tries the Enpal API first; preselect the API itself when
             # it is the only interface the box offers.

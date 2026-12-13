@@ -69,7 +69,6 @@ class EnpalBaseSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity, Restor
         self._attr_name = _display_name(raw_name, group) if group else raw_name
         self._attr_unique_id = make_id(raw_name)  # ID stays based on original name
         self._attr_native_unit_of_measurement = sensor.get("unit")
-        self._attr_enabled_default = sensor.get("enabled", True)
 
         icon_key = make_id(sensor.get("name", ""))
         if icon_key in ICON_MAP:

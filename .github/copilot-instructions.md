@@ -22,10 +22,10 @@ This is a Home Assistant custom integration that reads data from local Enpal sol
 
 ### Critical Files
 - **`utils.py`**: Core parsing logic (`parse_enpal_html_sensors`, `expand_inverter_system_state`). All sensor extraction happens here.
-- **`const.py`**: All constants including `DEFAULT_GROUPS` (sensor categories), unit mappings, device class overrides, icon mappings
+- **`const.py`**: All constants including unit mappings, device class overrides, icon mappings
 - **`entity_factory.py`**: Factory pattern for creating sensor entities with proper device_class/state_class assignments
 - **`sensor.py`**: Platform setup with DataUpdateCoordinator, fallback to last known data on errors, cumulative energy sensors
-- **`config_flow.py`**: Multi-step UI configuration with auto-discovery and manual setup options, URL validation, group selection, wallbox toggle
+- **`config_flow.py`**: Multi-step UI configuration with auto-discovery and manual setup options, URL validation, data source selection, wallbox toggle
 - **`discovery.py`**: Network scanning utilities for auto-discovering Enpal boxes on local subnets
 - **`repairs.py`**: HA repair flow. Surfaces a fixable issue when wallbox control is enabled but no wallbox status source could be auto-detected; the flow lets the user pick the raw sensor and writes it to the `wallbox_status_source` option (see below)
 - **`wallbox_api.py`**: Centralized API client for all wallbox communication. Blazor-first (`_control`) with add-on (port 36725) fallback; not coupled to `use_native`
@@ -77,7 +77,7 @@ pytest -v
 - No mocking of BeautifulSoup - tests parse actual HTML structure
 
 ### Adding New Sensors
-1. **If sensor appears in HTML but not in HA**: Check if group is enabled in `DEFAULT_GROUPS` (const.py)
+1. **If sensor appears in HTML but not in HA**: Every card is parsed (there is no group selection since 3.4.0b6); check the debug line `Parsed cards: ...` and whether the entity or its device is disabled in HA
 2. **Custom unit/device_class**: Add to `DEVICE_CLASS_OVERRIDES` or `STATE_CLASS_OVERRIDES` in `const.py`
 3. **Custom icon**: Add mapping to `ICON_MAP` using sensor's `unique_id` format (e.g., `"iotedgedevice_cpu_load": "mdi:cpu-64-bit"`)
 
@@ -138,10 +138,10 @@ _LOGGER.info("[Enpal] Your message: %s", variable)  # Always prefix with [Enpal]
   - Step 1: Choose between auto-discovery and manual setup
   - Step 2 (discovery): Scan local network subnets for Enpal boxes, present found devices
   - Step 2 (manual): Enter URL manually
-  - Step 3: Configure interval, groups, and wallbox addon
+  - Step 3: Configure interval, data source, and wallbox
 - **Network Discovery**: Uses platform-specific detection (ip/ipconfig) to detect actual subnet masks, scans all hosts for `/deviceMessages` endpoint, max 1024 hosts safety limit
 - **Restore State**: `DailyResetFromEntitySensor` uses `RestoreEntity` to persist daily energy totals across HA restarts
-- **Entity Registry**: Disabled entities for unselected groups still appear in HA (can be manually enabled later)
+- **Devices instead of group selection**: Inverter, battery, wallbox, heat pump and power sensor are sub-devices of the Enpal Box (`devices.py`). Users disable values they do not need per device or entity in HA; the integration has no group selection (removed in 3.4.0b6, the old `groups`/`excluded_groups` options are ignored)
 
 ## Common Pitfalls
 

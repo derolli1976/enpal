@@ -43,7 +43,6 @@ from .devices import GROUP_INVERTER, GROUP_WALLBOX, EnpalDeviceEntity
 from .entity_factory import build_sensor_entity
 
 from .utils import (
-    excluded_groups_from_options,
     firmware_supports_websocket,
     make_id,
     parse_enpal_html_sensors
@@ -179,13 +178,10 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
     url = entry.options.get("url", DEFAULT_URL)
     interval = entry.options.get("interval", DEFAULT_INTERVAL)
     timeout = entry.options.get("timeout", DEFAULT_TIMEOUT)
-    groups = entry.options.get("groups", [])
-    excluded_groups = excluded_groups_from_options(entry.options)
     data_source = entry.options.get("data_source", "html")  # Default to HTML for backward compatibility
     
-    _LOGGER.info("[Enpal] Configuration - URL: %s, Interval: %s, Groups: %s, "
-                 "Disabled-by-default groups: %s, Data Source: %s",
-                 url, interval, groups, excluded_groups, data_source)
+    _LOGGER.info("[Enpal] Configuration - URL: %s, Interval: %s, Data Source: %s",
+                 url, interval, data_source)
 
     # Create API client based on data source
     # Extract base URL (without /deviceMessages) for both clients
@@ -200,7 +196,7 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
         ir.async_delete_issue(hass, DOMAIN, _html_mode_issue_id(entry))
     elif data_source == "websocket":
         _LOGGER.info("[Enpal] Using WebSocket client (push mode)")
-        api_client = EnpalWebSocketClient(base_url, groups=groups, excluded_groups=excluded_groups)
+        api_client = EnpalWebSocketClient(base_url)
         # Entry may have just been switched away from HTML mode via the repair flow.
         ir.async_delete_issue(hass, DOMAIN, _html_mode_issue_id(entry))
     elif data_source == "influxdb":
@@ -210,12 +206,11 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
             token=entry.options.get("influx_token", ""),
             org=entry.options.get("influx_org", ""),
             bucket=entry.options.get("influx_bucket", "solar"),
-            excluded_groups=excluded_groups,
         )
         ir.async_delete_issue(hass, DOMAIN, _html_mode_issue_id(entry))
     else:
         _LOGGER.info("[Enpal] Using HTML client")
-        api_client = EnpalHtmlClient(base_url, groups=groups, excluded_groups=excluded_groups)
+        api_client = EnpalHtmlClient(base_url)
 
     hass.data[DOMAIN][entry.entry_id]["api_client"] = api_client
     last_successful_data = []

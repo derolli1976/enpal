@@ -35,7 +35,6 @@ from .const import (
 from .devices import async_setup_devices
 from .enpal_api_offer import async_start_enpal_api_check
 from .sensor import async_prepare_coordinator
-from .utils import excluded_groups_from_options
 from .wallbox_api import EnpalApiWallboxClient, WallboxApiClient
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -68,7 +67,6 @@ async def _async_start_enpal_api(hass: HomeAssistant, entry: ConfigEntry):
         async_get_clientsession(hass),
         _get_enpal_base_url(entry.options),
         psk,
-        excluded_groups=excluded_groups_from_options(entry.options),
         on_keys=make_key_tracker(hass, entry.entry_id),
     )
     connected = await client.connect()

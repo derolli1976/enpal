@@ -23,7 +23,6 @@ from custom_components.enpal_webparser.api.enpal_api_mapping import (
     resolve_group,
 )
 from custom_components.enpal_webparser.const import (
-    DEFAULT_GROUPS,
     SENSOR_KEY_ALIASES,
     SENSOR_KEY_GROUPS,
 )
@@ -51,11 +50,11 @@ class _Coordinator:
         return lambda: None
 
 
-def _api_sensors(fixture: str, excluded=()):
+def _api_sensors(fixture: str):
     doc = json.loads((API_FIXTURES / fixture).read_text(encoding="utf-8"))
     by_key = {}
     for value in doc["values"]:
-        sensors = api_value_to_sensors(value, excluded, by_key.get(value["key"]))
+        sensors = api_value_to_sensors(value, by_key.get(value["key"]))
         if sensors:
             by_key[value["key"]] = sensors
     return build_sensor_list(by_key)
@@ -63,7 +62,7 @@ def _api_sensors(fixture: str, excluded=()):
 
 def _html_sensors(fixture: str):
     html = (FIXTURES / fixture).read_text(encoding="utf-8")
-    return parse_enpal_html_sensors(html, DEFAULT_GROUPS, [])
+    return parse_enpal_html_sensors(html)
 
 
 def _by_id(sensors):
@@ -335,14 +334,13 @@ def test_integer_and_float_types():
     assert isinstance(value, float) and value == pytest.approx(0.000012)
 
 
-def test_timestamp_and_enabled_flag():
+def test_timestamp_and_available_flag():
     sensor = _one({
         "status": "available", "key": "Temperature.Battery", "value": 18.4,
         "unit": "Celsius", "deviceType": "battery",
         "timestamp": "2026-03-01T10:00:00.123Z",
-    }, excluded_groups=["Battery"])
+    })
     assert sensor["enpal_last_update"] == "2026-03-01T10:00:00.123Z"
-    assert sensor["enabled"] is False
     assert sensor["available"] is True
 
 

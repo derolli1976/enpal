@@ -528,7 +528,6 @@ class EnpalLocalApiClient(EnpalApiClient):
         session: aiohttp.ClientSession,
         base_url: str,
         psk: bytes,
-        excluded_groups: Optional[List[str]] = None,
         on_keys: Optional[KeysCallback] = None,
         *,
         request_timeout: float = 15,
@@ -546,7 +545,6 @@ class EnpalLocalApiClient(EnpalApiClient):
         self._session = session
         self._host = host_from_url(base_url)
         self._psk = psk
-        self.excluded_groups = list(excluded_groups or [])
         self._on_keys = on_keys
         self._request_timeout = request_timeout
         self._handshake_timeout = handshake_timeout
@@ -966,8 +964,7 @@ class EnpalLocalApiClient(EnpalApiClient):
                 continue  # set below, from the box value or calculated
             if self._hold_missing(key, value, now):
                 continue
-            sensors = api_value_to_sensors(value, self.excluded_groups,
-                                           self._sensors_by_key.get(key))
+            sensors = api_value_to_sensors(value, self._sensors_by_key.get(key))
             if sensors:
                 self._sensors_by_key[key] = sensors
                 changed = True
@@ -1039,7 +1036,7 @@ class EnpalLocalApiClient(EnpalApiClient):
         sensors = api_value_to_sensors({
             "status": "available", "key": CONSUMPTION_LIFETIME_KEY, "deviceType": device_type,
             "value": total, "unit": "kWh", "timestamp": stamp,
-        }, self.excluded_groups, previous)
+        }, previous)
         if not sensors:
             return False
         self._sensors_by_key[CONSUMPTION_LIFETIME_KEY] = sensors
@@ -1091,7 +1088,7 @@ class EnpalLocalApiClient(EnpalApiClient):
             return
         # Still not available after the grace period: show it.
         self._missing_since.pop(key, None)
-        sensors = api_value_to_sensors(value, self.excluded_groups, self._sensors_by_key.get(key))
+        sensors = api_value_to_sensors(value, self._sensors_by_key.get(key))
         if sensors:
             _LOGGER.debug("[Enpal API] %s still not available after %.0f s",
                           key, self.missing_grace)

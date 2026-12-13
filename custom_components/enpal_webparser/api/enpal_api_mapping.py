@@ -112,14 +112,13 @@ def _to_number(text: Any) -> Any:
     return number
 
 
-def _base_fields(name: str, group: str, enabled: bool, timestamp: Optional[str],
+def _base_fields(name: str, group: str, timestamp: Optional[str],
                  raw_key: str) -> Dict[str, Any]:
     return {
         "name": name,
         "value": None,
         "unit": None,
         "device_class": None,
-        "enabled": enabled,
         "enpal_last_update": timestamp,
         "group": group,
         "raw_key": raw_key,
@@ -127,7 +126,7 @@ def _base_fields(name: str, group: str, enabled: bool, timestamp: Optional[str],
     }
 
 
-def _system_state_sensors(group: str, key: str, value: Any, enabled: bool,
+def _system_state_sensors(group: str, key: str, value: Any,
                           timestamp: Optional[str], raw_key: str) -> List[Dict[str, Any]]:
     """Base sensor plus the split sensors of the inverter system state.
 
@@ -140,11 +139,10 @@ def _system_state_sensors(group: str, key: str, value: Any, enabled: bool,
         text = f"Decimal: {decimal} Bits: {decimal:010b}"
     else:
         text = str(value)
-    base = _base_fields(friendly_name(group, key), group, enabled, timestamp, raw_key)
+    base = _base_fields(friendly_name(group, key), group, timestamp, raw_key)
     base["value"] = text[:240]
     out = [base]
     for expanded in expand_inverter_system_state(group, text, timestamp):
-        expanded["enabled"] = enabled
         expanded["raw_key"] = raw_key
         expanded["available"] = True
         out.append(expanded)
@@ -158,7 +156,6 @@ def unavailable_copies(previous: Iterable[Dict[str, Any]]) -> List[Dict[str, Any
 
 def api_value_to_sensors(
     value: Dict[str, Any],
-    excluded_groups: Iterable[str] = (),
     previous: Optional[List[Dict[str, Any]]] = None,
 ) -> List[Dict[str, Any]]:
     """Convert one operational value of the API into sensor dicts.
@@ -183,13 +180,12 @@ def api_value_to_sensors(
 
     key = SENSOR_KEY_ALIASES.get(raw_key, raw_key)
     group = resolve_group(raw_key, key, value.get("deviceType"))
-    enabled = group not in set(excluded_groups)
     timestamp = value.get("timestamp") or None
 
     if key == SYSTEM_STATE_KEY or (
         isinstance(raw_value, str) and INV_STATE_RE.search(raw_value)
     ):
-        return _system_state_sensors(group, key, raw_value, enabled, timestamp, raw_key)
+        return _system_state_sensors(group, key, raw_value, timestamp, raw_key)
 
     if isinstance(raw_value, bool):
         raw_value = int(raw_value)
@@ -214,7 +210,7 @@ def api_value_to_sensors(
     unit, device_class = get_class_and_unit(combined, UNIT_DEVICE_CLASS_MAP)
     value_clean, unit = normalize_value_and_unit(combined, unit, device_class, DEFAULT_UNITS)
 
-    sensor = _base_fields(friendly_name(group, key), group, enabled, timestamp, raw_key)
+    sensor = _base_fields(friendly_name(group, key), group, timestamp, raw_key)
     # Numbers stay numbers, strings stay strings: version or serial texts
     # like "1.10" or "0123" must not turn into 1.1 or 123.
     sensor["value"] = _to_number(value_clean) if isinstance(raw_value, (int, float)) else value_clean

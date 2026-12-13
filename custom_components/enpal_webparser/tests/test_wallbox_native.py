@@ -26,7 +26,7 @@ from custom_components.enpal_webparser.const import (
 def _load_850_wallbox_sensors():
     fixture = Path(__file__).parent / "fixtures" / "deviceMessages_wallbox_850.html"
     html = fixture.read_text(encoding="utf-8")
-    return parse_enpal_html_sensors(html, ["Wallbox"])
+    return parse_enpal_html_sensors(html)
 
 
 def test_850_fixture_exposes_mode_and_status_keys():
