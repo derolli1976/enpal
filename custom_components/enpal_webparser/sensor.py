@@ -422,7 +422,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                 )
 
                 entry_data["wallbox_coordinator"] = wallbox_coordinator
-                hass.async_create_task(wallbox_coordinator.async_refresh())
+                # Tied to the entry: cancelled when it is unloaded meanwhile.
+                entry.async_create_background_task(
+                    hass, wallbox_coordinator.async_refresh(), "enpal_wallbox_status_refresh"
+                )
 
                 entities.extend([
                     WallboxModeSensor(wallbox_coordinator),

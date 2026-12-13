@@ -8,6 +8,8 @@
 # To run: pytest custom_components/enpal_webparser/tests/test_wallbox_api.py
 #
 
+import asyncio
+
 import pytest
 from unittest.mock import AsyncMock, MagicMock
 
@@ -78,6 +80,67 @@ async def test_status_comes_from_the_wallbox_page():
     }
     client._ensure_blazor_client = AsyncMock(return_value=False)
     assert await client.get_status() is None
+
+
+@pytest.mark.asyncio
+async def test_clicks_and_status_polls_never_overlap():
+    """A status poll must not reconnect the circuit in the middle of a click."""
+    client, blazor = _make_client()
+    release = asyncio.Event()
+    running = []
+    seen = []
+
+    async def _slow_click(mode):
+        running.append(mode)
+        seen.append(len(running))
+        await release.wait()
+        running.remove(mode)
+        return True
+
+    async def _status():
+        seen.append(len(running) + 1)
+        return {"mode": "eco", "status": "connected", "success": True}
+
+    blazor.set_mode = AsyncMock(side_effect=_slow_click)
+    blazor.get_wallbox_data = AsyncMock(side_effect=_status)
+
+    first = asyncio.create_task(client.set_mode_eco())
+    second = asyncio.create_task(client.set_mode_solar())
+    status = asyncio.create_task(client.get_status())
+    await asyncio.sleep(0.05)
+    assert seen == [1]  # the second click and the poll wait for the first click
+    release.set()
+    await asyncio.gather(first, second, status)
+    assert seen == [1, 1, 1]
+
+
+@pytest.mark.asyncio
+async def test_close_waits_for_a_running_click_and_stays_closed():
+    client, blazor = _make_client()
+    release = asyncio.Event()
+
+    async def _slow_click(mode):
+        await release.wait()
+        return True
+
+    blazor.set_mode = AsyncMock(side_effect=_slow_click)
+    click = asyncio.create_task(client.set_mode_eco())
+    await asyncio.sleep(0)
+    closing = asyncio.create_task(client.close())
+    await asyncio.sleep(0.05)
+    assert not closing.done()
+    blazor.close.assert_not_awaited()
+
+    release.set()
+    assert await click is True
+    await closing
+    blazor.close.assert_awaited_once()
+
+    # A late status poll (e.g. a refresh still running at unload) must not
+    # open a new connection that nothing would close.
+    del client._ensure_blazor_client  # the real method again
+    assert await client.get_status() is None
+    assert client._blazor_client is None
 
 
 @pytest.mark.asyncio

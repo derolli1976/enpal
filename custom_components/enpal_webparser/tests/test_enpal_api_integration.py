@@ -131,6 +131,24 @@ async def test_warns_when_change_is_not_streamed(caplog):
 
 
 @pytest.mark.asyncio
+async def test_newer_action_replaces_the_check_and_close_stops_it():
+    async with _wallbox(verify_timeout=5) as (box, client, wallbox, hass):
+        box.reflect_wallbox_changes = False  # the mode stays "solar": checks pending
+        await wallbox.set_mode_smart()
+        first = hass.tasks[-1]
+        await wallbox.set_mode_eco()
+        second = hass.tasks[-1]
+        await asyncio.gather(first, return_exceptions=True)
+        assert first.cancelled()
+        assert not second.done()
+
+        await wallbox.close()
+        await asyncio.gather(second, return_exceptions=True)
+        assert second.cancelled()
+        assert client.is_connected()
+
+
+@pytest.mark.asyncio
 async def test_disconnected_raises_home_assistant_error():
     async with _wallbox() as (box, client, wallbox, hass):
         await client.close()
