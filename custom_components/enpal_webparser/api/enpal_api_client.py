@@ -916,10 +916,22 @@ class EnpalLocalApiClient(EnpalApiClient):
                 entry.future.set_exception(error)
 
     def _spawn(self, coro) -> asyncio.Task:
-        task = asyncio.create_task(coro)
+        task = asyncio.create_task(coro, name=getattr(coro, "__qualname__", None))
         self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
+        task.add_done_callback(self._task_done)
         return task
+
+    def _task_done(self, task: asyncio.Task) -> None:
+        """Forget a finished background task; log it if it failed.
+
+        Without this an unexpected error (e.g. in the key tracking or the
+        first push) would only surface as "Task exception was never
+        retrieved" when the task is garbage collected.
+        """
+        self._tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            _LOGGER.error("[Enpal API] Background task %s failed", task.get_name(),
+                          exc_info=task.exception())
 
     async def _send(self, message: Dict[str, Any]) -> None:
         await self._limiter.acquire()
