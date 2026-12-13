@@ -1,6 +1,6 @@
-# 3.4.0b7 - Beta: Enpal API als neue Datenquelle
+# 3.4.0b8 - Beta: Enpal API als neue Datenquelle
 
-Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b6.
+Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b7.
 
 > ⚠️ **Voraussetzung:** Die Enpal Box braucht eine Firmware, die die Schnittstelle bereits anbietet. Auf älterer Firmware bleibt alles beim Alten: Die automatische Erkennung wählt dann WebSocket oder HTML, und es erscheint kein Hinweis.
 
@@ -8,7 +8,14 @@ Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als D
 
 ---
 
-## 🆕 Neu in b7
+## 🆕 Neu in b8
+
+Ergebnis des Code-Reviews, dritter Teil (Aufräumen):
+
+- **Option "HTTP-Timeout" entfernt:** Das Feld in Einrichtung und Optionen wurde gespeichert, aber nie benutzt. Der HTML-Abruf wartet immer bis zu 30 Sekunden, der Abruf im WebSocket-Modus bis zu 15 Sekunden. Du musst nichts tun, ein gespeicherter Wert wird ignoriert.
+- **Aufgeräumt:** Ungenutzter Code, alte Testprogramme und Analyse-Skripte aus der WebSocket-Entwicklung und veraltete Planungsdokumente sind entfernt. An der Funktion ändert sich dadurch nichts.
+
+## 📦 Aus b7
 
 Ergebnis des Code-Reviews, zweiter Teil:
 
@@ -117,6 +124,7 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 - Ist die Box länger als drei Abfrageintervalle (Standard: 3 Minuten) nicht erreichbar, werden die Entitäten `unavailable`. Bisher blieb der letzte Wert stehen.
 - Die Auswahl der Sensorgruppen entfällt. Im WebSocket-Modus können dadurch einige neue Sensoren erscheinen.
 - **Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer** oder die Enpal API. Das alte Wallbox Add-on wird nicht mehr genutzt.
+- Die Option "HTTP-Timeout" entfällt, sie hatte keine Wirkung.
 - WebSocket-, HTML- und InfluxDB-Modus sonst unverändert. Bestehende Einträge behalten ihre Datenquelle, die Umstellung auf die Enpal API wird nur angeboten.
 - "Automatisch erkennen" wählt jetzt die Enpal API, wenn die Box sie anbietet
 - Neue Abhängigkeit: `noiseprotocol==0.3.1` (wird von Home Assistant automatisch installiert)

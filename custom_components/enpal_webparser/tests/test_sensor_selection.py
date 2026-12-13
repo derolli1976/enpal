@@ -22,14 +22,7 @@ from custom_components.enpal_webparser.utils import make_id
 def mock_hass():
     """Create a mock Home Assistant instance."""
     hass = Mock(spec=HomeAssistant)
-    hass.data = {
-        "enpal_webparser": {
-            "cumulative_energy_state": {
-                "value": 0.0,
-                "last_updated": "2024-01-01T00:00:00"
-            }
-        }
-    }
+    hass.data = {"enpal_webparser": {}}
     return hass
 
 

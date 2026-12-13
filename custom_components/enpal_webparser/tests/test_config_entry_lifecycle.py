@@ -188,14 +188,12 @@ async def test_successful_retry_after_connection_failure(runtime):
 async def test_unload_stops_polling_before_closing_clients(runtime):
     await integration.async_setup_entry(runtime.hass, runtime.entry)
     runtime.events.clear()
-    energy_state = runtime.hass.data[DOMAIN]["cumulative_energy_state"]
 
     assert await integration.async_unload_entry(runtime.hass, runtime.entry)
     assert runtime.events.index("unload") < runtime.events.index("shutdown")
     assert runtime.events.index("shutdown") < runtime.events.index("close")
     assert runtime.entry.entry_id not in runtime.hass.data[DOMAIN]
     assert "coordinator" not in runtime.hass.data[DOMAIN]
-    assert runtime.hass.data[DOMAIN]["cumulative_energy_state"] is energy_state
 
 
 @pytest.mark.asyncio

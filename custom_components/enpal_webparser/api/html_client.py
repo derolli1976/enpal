@@ -1,9 +1,9 @@
 """HTML client for Enpal Box using existing HTML parser"""
 import logging
-from typing import Dict, Any
+from typing import Dict
 import aiohttp
-from bs4 import BeautifulSoup
 
+from ..utils import parse_enpal_html_sensors, parse_firmware_version
 from .base import EnpalApiClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -63,20 +63,6 @@ class EnpalHtmlClient(EnpalApiClient):
                 html = await resp.text()
             
             _LOGGER.debug("[Enpal HTML Client] HTML fetched, parsing...")
-            
-            # Parse HTML with BeautifulSoup
-            from bs4 import BeautifulSoup
-            
-            # Import parse function - handle both package and standalone mode
-            try:
-                from ..utils import parse_enpal_html_sensors, parse_firmware_version
-            except ImportError:
-                # Standalone mode - import directly
-                import sys
-                from pathlib import Path
-                parent_dir = Path(__file__).parent.parent
-                sys.path.insert(0, str(parent_dir))
-                from utils import parse_enpal_html_sensors, parse_firmware_version
 
             self.firmware_version = parse_firmware_version(html)
             sensors = parse_enpal_html_sensors(html)

@@ -80,10 +80,7 @@ def get_local_subnets() -> List[ipaddress.IPv4Network]:
     # Fallback if no subnets found
     if not subnets:
         _LOGGER.warning("[Enpal] No 192.168.x.x subnets detected, using 192.168.1.0/24 as fallback")
-        try:
-            subnets.append(ipaddress.IPv4Network("192.168.1.0/24"))
-        except Exception:
-            pass
+        subnets.append(ipaddress.IPv4Network("192.168.1.0/24"))
     
     return subnets
 

@@ -427,15 +427,9 @@ def parse_card_rows(card: Tag, group: str) -> List[Dict[str, Any]]:
 
         # Trigger if the raw value matches the bit pattern (Regex) OR
         # if it's very long and contains "Bits". Works independent of sensor name/ID.
-        should_expand = False
-        try:
-            if isinstance(value_raw, str):
-                if INV_STATE_RE.search(value_raw):
-                    should_expand = True
-                elif len(value_raw) > 200 and "Bits" in value_raw:
-                    should_expand = True
-        except Exception as ex:
-            _LOGGER.debug("[Enpal] INV expand check failed: %s", ex)
+        should_expand = bool(INV_STATE_RE.search(value_raw)) or (
+            len(value_raw) > 200 and "Bits" in value_raw
+        )
 
         if should_expand:
             expanded = expand_inverter_system_state(group, value_raw, timestamp_iso)

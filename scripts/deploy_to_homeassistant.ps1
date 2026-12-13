@@ -66,7 +66,6 @@ $requiredFiles = @(
     "api\__init__.py",
     "api\base.py",
     "api\websocket_client.py",
-    "api\websocket_parser.py",
     "api\html_client.py",
     "api\protocol.py"
 )

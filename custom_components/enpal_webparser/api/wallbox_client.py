@@ -56,7 +56,6 @@ class WallboxBlazorClient:
         self._button_handlers: Dict[str, int] = {}  # e.g. {"start": 3, "eco": 5}
         self._mode: Optional[str] = None
         self._status: Optional[str] = None
-        self._invocation_counter: int = 100
         self._status_event = asyncio.Event()
         self._click_event = asyncio.Event()  # Set when JS.EndInvokeDotNet arrives
         self._click_error: Optional[str] = None
@@ -162,14 +161,6 @@ class WallboxBlazorClient:
 
     def is_connected(self) -> bool:
         return self.connected
-
-    def get_mode(self) -> Optional[str]:
-        """Return current wallbox mode (Eco, Full, Solar, Smart)."""
-        return self._mode
-
-    def get_status(self) -> Optional[str]:
-        """Return current wallbox status (Connected, Charging, etc.)."""
-        return self._status
 
     def _is_connection_stale(self) -> bool:
         """Check if the connection is too old and should be refreshed."""
