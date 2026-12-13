@@ -34,6 +34,7 @@ from .const import (
 )
 from .devices import async_setup_devices
 from .enpal_api_offer import async_start_enpal_api_check
+from .runtime import EnpalConfigEntry, EnpalRuntimeData, entry_runtime
 from .sensor import async_prepare_coordinator
 from .wallbox_api import EnpalApiWallboxClient, WallboxApiClient
 
@@ -97,9 +98,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry) -> bool:
     _LOGGER.info("[Enpal] async_setup_entry started for entry_id: %s", entry.entry_id)
-    hass.data.setdefault(DOMAIN, {})
 
     # Migration: Update existing config options
     new_options = dict(entry.options)
@@ -123,16 +123,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if use_wallbox:
         platforms.extend(["button", "switch", "select"])
 
-    entry_data = {
-        "platforms": platforms,
-        "main_device_id": main_device_id,
-    }
+    runtime = EnpalRuntimeData(platforms=platforms, main_device_id=main_device_id)
+    entry.runtime_data = runtime
 
     data_source = entry.options.get("data_source", "html")
     api_client = None
     if data_source == DATA_SOURCE_ENPAL_API:
         api_client = await _async_start_enpal_api(hass, entry)
-        entry_data["api_client"] = api_client
+        runtime.api_client = api_client
 
     # Create shared wallbox client for all wallbox platforms
     if use_wallbox:
@@ -150,9 +148,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             _LOGGER.info("[Enpal] Wallbox controlled through the /wallbox page of %s",
                          enpal_base_url)
 
-        entry_data["wallbox_client"] = wallbox_client
-
-    hass.data[DOMAIN][entry.entry_id] = entry_data
+        runtime.wallbox_client = wallbox_client
 
     _LOGGER.info("[Enpal] Setting up platforms for entry: %s", platforms)
 
@@ -195,19 +191,20 @@ async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> Non
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-async def _async_close_entry_clients(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def _async_close_entry_clients(hass: HomeAssistant, entry: EnpalConfigEntry) -> None:
     """Stop this entry's polling and sockets, including partially started entries."""
-    domain_data = hass.data.get(DOMAIN, {})
-    runtime = domain_data.get(entry.entry_id, {})
+    runtime = entry_runtime(entry)
+    if runtime is None:
+        return
     for key in ("coordinator", "wallbox_coordinator"):
-        coordinator = runtime.get(key)
+        coordinator = getattr(runtime, key)
         if coordinator is not None:
             try:
                 await coordinator.async_shutdown()
             except Exception as err:
                 _LOGGER.warning("[Enpal] Error stopping %s: %s", key, err)
     for key in ("api_client", "wallbox_client"):
-        client = runtime.get(key)
+        client = getattr(runtime, key)
         if client is not None:
             try:
                 if key == "api_client":
@@ -215,16 +212,16 @@ async def _async_close_entry_clients(hass: HomeAssistant, entry: ConfigEntry) ->
                 await client.close()
             except Exception as err:
                 _LOGGER.warning("[Enpal] Error closing %s: %s", key, err)
-    if domain_data.get("coordinator") is runtime.get("coordinator"):
-        domain_data.pop("coordinator", None)
-    domain_data.pop(entry.entry_id, None)
+    # A retried setup builds new clients; drop the closed ones.
+    runtime.coordinator = runtime.wallbox_coordinator = None
+    runtime.api_client = runtime.wallbox_client = None
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: EnpalConfigEntry) -> bool:
     _LOGGER.info("[Enpal] async_unload_entry called for entry_id: %s", entry.entry_id)
-    runtime = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+    runtime = entry_runtime(entry)
     unloaded = await hass.config_entries.async_unload_platforms(
-        entry, runtime.get("platforms", [])
+        entry, runtime.platforms if runtime else []
     )
     if unloaded:
         await _async_close_entry_clients(hass, entry)

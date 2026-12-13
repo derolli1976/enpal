@@ -22,7 +22,6 @@ import logging
 from homeassistant.components.button import ButtonEntity
 from homeassistant.helpers.entity import EntityCategory
 
-from .const import DOMAIN
 from .devices import GROUP_WALLBOX, EnpalDeviceEntity
 from .wallbox_api import WallboxApiClient
 
@@ -45,8 +44,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
     _LOGGER.info("[Enpal] Setting up Wallbox buttons")
 
     # Use shared wallbox client from entry data
-    entry_data = hass.data[DOMAIN].get(config_entry.entry_id, {})
-    api_client = entry_data.get("wallbox_client")
+    api_client = config_entry.runtime_data.wallbox_client
     if api_client is None:
         _LOGGER.error("[Enpal] No wallbox client available, skipping button setup")
         return

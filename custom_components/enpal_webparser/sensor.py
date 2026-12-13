@@ -39,6 +39,7 @@ from homeassistant.helpers.update_coordinator import (
 from .devices import GROUP_INVERTER, GROUP_WALLBOX, EnpalDeviceEntity
 from .entity_factory import build_sensor_entity
 from .last_known_data import MAX_STALE_INTERVALS, STALE_KEY, LastKnownData, mark_stale
+from .runtime import EnpalConfigEntry
 
 from .utils import firmware_supports_websocket, make_id
 
@@ -165,7 +166,7 @@ def _manage_wallbox_status_issue(hass, entry, data, status_source, data_source=N
         ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
-async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
+async def async_prepare_coordinator(hass: HomeAssistant, entry: EnpalConfigEntry):
     _LOGGER.info("[Enpal] Preparing sensor coordinator")
 
     url = entry.options.get("url", DEFAULT_URL)
@@ -180,7 +181,8 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
     api_client: EnpalApiClient
     base_url = url.replace("/deviceMessages", "").rstrip("/")
     
-    entry_api_client = hass.data.get(DOMAIN, {}).get(entry.entry_id, {}).get("api_client")
+    runtime = entry.runtime_data
+    entry_api_client = runtime.api_client
     if data_source == DATA_SOURCE_ENPAL_API and entry_api_client is not None:
         # Created and connected in __init__.py, shared with the wallbox.
         _LOGGER.info("[Enpal] Using Enpal API client (push mode, beta)")
@@ -204,7 +206,7 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
         _LOGGER.info("[Enpal] Using HTML client")
         api_client = EnpalHtmlClient(base_url)
 
-    hass.data[DOMAIN][entry.entry_id]["api_client"] = api_client
+    runtime.api_client = api_client
     # Short outages keep the last known values; after a few intervals without
     # new data the update fails and the entities become unavailable.
     last_known = LastKnownData("Enpal Box", interval * MAX_STALE_INTERVALS)
@@ -263,9 +265,6 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
         update_method=async_update_data,
         update_interval=timedelta(seconds=interval),
     )
-    
-    # Store API client reference for cleanup
-    coordinator.api_client = api_client
 
     # Register push callback for WebSocket client
     if isinstance(api_client, (EnpalWebSocketClient, EnpalLocalApiClient)):
@@ -298,16 +297,16 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: ConfigEntry):
 
         api_client.set_data_callback(_on_push_data)
 
-    hass.data[DOMAIN]["coordinator"] = coordinator
-    hass.data[DOMAIN][entry.entry_id]["coordinator"] = coordinator
+    runtime.coordinator = coordinator
 
     await coordinator.async_config_entry_first_refresh()
     return coordinator
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback):
+async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_add_entities: AddEntitiesCallback):
     # Prepared/validated by __init__ before any platform is registered.
-    coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
+    runtime = entry.runtime_data
+    coordinator = runtime.coordinator
     interval = entry.options.get("interval", DEFAULT_INTERVAL)
     data_source = entry.options.get("data_source", "html")
     # One summary line on info level; the full list only on debug level (one
@@ -378,9 +377,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             _LOGGER.info(
                 "[Enpal] Native wallbox status not found, polling the wallbox client"
             )
-            # Use shared wallbox client from entry data
-            entry_data = hass.data[DOMAIN].get(entry.entry_id, {})
-            wallbox_api_client = entry_data.get("wallbox_client")
+            wallbox_api_client = runtime.wallbox_client
             if wallbox_api_client is None:
                 _LOGGER.error("[Enpal] No wallbox client available, skipping wallbox sensors")
             else:
@@ -406,7 +403,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                     update_interval=timedelta(seconds=interval),
                 )
 
-                entry_data["wallbox_coordinator"] = wallbox_coordinator
+                runtime.wallbox_coordinator = wallbox_coordinator
                 # Tied to the entry: cancelled when it is unloaded meanwhile.
                 entry.async_create_background_task(
                     hass, wallbox_coordinator.async_refresh(), "enpal_wallbox_status_refresh"

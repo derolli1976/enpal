@@ -28,6 +28,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN
+from .runtime import entry_runtime
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -128,13 +129,10 @@ class EnpalDeviceEntity(Entity):
 
     @property
     def device_info(self) -> DeviceInfo:
-        main_device_id = None
-        hass = getattr(self, "hass", None)
         platform = getattr(self, "platform", None)
         config_entry = getattr(platform, "config_entry", None)
-        if hass is not None and config_entry is not None:
-            entry_data = hass.data.get(DOMAIN, {}).get(config_entry.entry_id, {})
-            main_device_id = entry_data.get("main_device_id")
+        runtime = entry_runtime(config_entry) if config_entry is not None else None
+        main_device_id = runtime.main_device_id if runtime is not None else None
         return device_info_for_group(self._enpal_group, main_device_id)
 
 

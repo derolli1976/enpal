@@ -26,7 +26,6 @@ from homeassistant.helpers.event import async_track_state_change_event
 
 from .const import (
     DEFAULT_INTERVAL,
-    DOMAIN,
     WALLBOX_LEGACY_MODE_MAP,
     WALLBOX_MODE_MAP,
     wallbox_pending_timeout,
@@ -45,8 +44,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         return
 
     # Use shared wallbox client from entry data
-    entry_data = hass.data[DOMAIN].get(config_entry.entry_id, {})
-    api_client = entry_data.get("wallbox_client")
+    api_client = config_entry.runtime_data.wallbox_client
     if api_client is None:
         _LOGGER.error("[Enpal] No wallbox client available, skipping select setup")
         return

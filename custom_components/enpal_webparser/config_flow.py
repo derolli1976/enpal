@@ -35,6 +35,7 @@ from homeassistant.helpers.selector import (
 
 from .api.enpal_api_client import EnpalApiError, host_from_url
 from .discovery import discover_enpal_devices, quick_discover_enpal_devices
+from .runtime import entry_runtime
 from .enpal_api_flow import (
     EnpalApiPskFlowMixin,
     consume_skip_reload,
@@ -377,8 +378,9 @@ async def get_wallbox_source_options(
     Enpal API takes the sensors from its client instead of /deviceMessages.
     """
     options: dict[str, str] = {"auto": "Auto-detect (recommended)"}
-    entry_data = hass.data.get(DOMAIN, {}).get(entry_id, {}) if entry_id else {}
-    api_client = entry_data.get("api_client") if isinstance(entry_data, dict) else None
+    entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
+    runtime = entry_runtime(entry) if entry is not None else None
+    api_client = runtime.api_client if runtime is not None else None
     from .api.enpal_api_client import EnpalLocalApiClient
 
     if isinstance(api_client, EnpalLocalApiClient):
@@ -876,8 +878,8 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
             if not user_input.get("confirm"):
                 errors["confirm"] = "renew_not_confirmed"
             else:
-                entry_data = self.hass.data.get(DOMAIN, {}).get(self._config_entry.entry_id, {})
-                client = entry_data.get("api_client")
+                runtime = entry_runtime(self._config_entry)
+                client = runtime.api_client if runtime is not None else None
                 from .api.enpal_api_client import EnpalLocalApiClient
 
                 if not isinstance(client, EnpalLocalApiClient) or not client.is_connected():

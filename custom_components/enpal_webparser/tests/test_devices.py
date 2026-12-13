@@ -67,11 +67,16 @@ class _WallboxEntity(EnpalDeviceEntity):
     _enpal_group = "Wallbox"
 
 
-def test_entity_mixin_uses_main_device_id_from_entry_data():
+def test_entity_mixin_uses_main_device_id_from_runtime_data():
+    from custom_components.enpal_webparser.runtime import EnpalRuntimeData
+
     entity = _WallboxEntity()
     entity.hass = MagicMock()
-    entity.hass.data = {DOMAIN: {"entry1": {"main_device_id": "box-registry-id"}}}
-    entity.platform = SimpleNamespace(config_entry=SimpleNamespace(entry_id="entry1"))
+    entry = SimpleNamespace(
+        entry_id="entry1",
+        runtime_data=EnpalRuntimeData(platforms=["sensor"], main_device_id="box-registry-id"),
+    )
+    entity.platform = SimpleNamespace(config_entry=entry)
     with patch("custom_components.enpal_webparser.devices.SUPPORTS_VIA_DEVICE_ID", True):
         info = entity.device_info
     assert info["identifiers"] == {(DOMAIN, f"{MAIN_DEVICE_ID}_wallbox")}

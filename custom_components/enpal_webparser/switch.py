@@ -24,7 +24,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import DEFAULT_INTERVAL, DOMAIN, wallbox_pending_timeout
+from .const import DEFAULT_INTERVAL, wallbox_pending_timeout
 from .devices import GROUP_WALLBOX, EnpalDeviceEntity
 from .wallbox_api import WallboxApiClient
 
@@ -36,8 +36,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         return
 
     # Use shared wallbox client from entry data
-    entry_data = hass.data[DOMAIN].get(config_entry.entry_id, {})
-    api_client = entry_data.get("wallbox_client")
+    api_client = config_entry.runtime_data.wallbox_client
     if api_client is None:
         _LOGGER.error("[Enpal] No wallbox client available, skipping switch setup")
         return
