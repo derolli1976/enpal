@@ -1,6 +1,6 @@
-# 3.4.0b8 - Beta: Enpal API als neue Datenquelle
+# 3.4.0b9 - Beta: Enpal API als neue Datenquelle
 
-Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b7.
+Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b8.
 
 > ⚠️ **Voraussetzung:** Die Enpal Box braucht eine Firmware, die die Schnittstelle bereits anbietet. Auf älterer Firmware bleibt alles beim Alten: Die automatische Erkennung wählt dann WebSocket oder HTML, und es erscheint kein Hinweis.
 
@@ -8,7 +8,16 @@ Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als D
 
 ---
 
-## 🆕 Neu in b8
+## 🆕 Neu in b9
+
+Ergebnis des Code-Reviews, vierter Teil (Home-Assistant-Standards):
+
+- **Umbenannte Entitäten:** Schalter, Moduswahl und Buttons der Wallbox, die Wallbox-Leistung und der Tageszähler der DC-Erzeugung fanden ihre Bezugs-Entitäten über feste Entity-IDs. Wer `sensor.wallbox_status`, `sensor.wallbox_lademodus` oder den DC-Gesamtzähler umbenannt hatte, bekam einen Schalter ohne Zustand, eine leere Moduswahl oder einen Tageszähler, der stehen blieb. Jetzt finden sie ihre Bezugs-Entitäten auch nach dem Umbenennen. Der Tageszähler geht außerdem mit der ersten Aktualisierung nach Mitternacht auf 0, nicht erst, wenn wieder erzeugt wird.
+- **Diagnose:** Mit mehreren Einträgen zeigte die Diagnose die Sensoren des zuletzt gestarteten Eintrags. Jetzt zeigt sie immer die des eigenen.
+- **Gerätesuche ohne psutil:** Die Gerätesuche ermittelt die eigenen Netzwerke über Home Assistant. Die Abhängigkeit `psutil` entfällt.
+- **Weniger eigene Verbindungen:** HTML- und InfluxDB-Modus nutzen die HTTP-Verbindung von Home Assistant. Der InfluxDB-Token geht dabei mit jeder Anfrage mit und steckt nicht mehr in einer eigenen Verbindung.
+
+## 📦 Aus b8
 
 Ergebnis des Code-Reviews, dritter Teil (Aufräumen):
 
@@ -125,6 +134,7 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 - Die Auswahl der Sensorgruppen entfällt. Im WebSocket-Modus können dadurch einige neue Sensoren erscheinen.
 - **Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer** oder die Enpal API. Das alte Wallbox Add-on wird nicht mehr genutzt.
 - Die Option "HTTP-Timeout" entfällt, sie hatte keine Wirkung.
+- Die Abhängigkeit `psutil` entfällt. Die Integration nutzt dafür die Home-Assistant-Integration `network`, die in jeder Installation vorhanden ist.
 - WebSocket-, HTML- und InfluxDB-Modus sonst unverändert. Bestehende Einträge behalten ihre Datenquelle, die Umstellung auf die Enpal API wird nur angeboten.
 - "Automatisch erkennen" wählt jetzt die Enpal API, wenn die Box sie anbietet
 - Neue Abhängigkeit: `noiseprotocol==0.3.1` (wird von Home Assistant automatisch installiert)

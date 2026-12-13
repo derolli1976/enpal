@@ -2,7 +2,7 @@
 
 Mit 3.4.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware in der nächsten Zeit nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
 
-Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b8 zusammen.
+Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b9 zusammen.
 
 ---
 
@@ -47,6 +47,8 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 - **Kein Hängen bei einer stummen Box:** Antwortet die Box beim Verbindungsaufbau nicht, bricht die Integration nach 30 Sekunden ab, statt hängen zu bleiben.
 - **Debug-Log:** Der InfluxDB-Token steht nicht mehr im Log.
 - **Weniger Optionen:** Die wirkungslose Option "HTTP-Timeout" ist entfernt.
+- **Umbenannte Entitäten:** Wallbox-Schalter, Moduswahl, Buttons, Wallbox-Leistung und der DC-Tageszähler funktionieren auch, wenn du ihre Bezugs-Entitäten umbenennst.
+- **Ohne psutil:** Die Gerätesuche ermittelt die eigenen Netzwerke über Home Assistant.
 - **Stabiler beim Neuladen und Entfernen** der Integration.
 
 ## 🧪 Getestet
@@ -60,6 +62,7 @@ _Wird nach Abschluss der Tests ergänzt._
 - Die Auswahl der Sensorgruppen entfällt. Im WebSocket-Modus können dadurch einige neue Sensoren erscheinen.
 - **Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer** oder die Enpal API. Das alte Wallbox Add-on wird nicht mehr genutzt.
 - Die Option "HTTP-Timeout" entfällt, sie hatte keine Wirkung.
+- Die Abhängigkeit `psutil` entfällt.
 - Bestehende Einträge behalten ihre Datenquelle. WebSocket, HTML und InfluxDB funktionieren weiter. Die Enpal API wird nur angeboten.
 - **Neue Mindestversion: Home Assistant 2024.8.0** (benötigt für die Fortschrittsanzeige beim Abrufen eines neuen Schlüssels).
 
