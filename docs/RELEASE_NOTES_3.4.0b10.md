@@ -1,6 +1,6 @@
-# 3.4.0b9 - Beta: Enpal API als neue Datenquelle
+# 3.4.0b10 - Beta: Enpal API als neue Datenquelle
 
-Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b8.
+Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b9.
 
 > ⚠️ **Voraussetzung:** Die Enpal Box braucht eine Firmware, die die Schnittstelle bereits anbietet. Auf älterer Firmware bleibt alles beim Alten: Die automatische Erkennung wählt dann WebSocket oder HTML, und es erscheint kein Hinweis.
 
@@ -8,7 +8,17 @@ Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als D
 
 ---
 
-## 🆕 Neu in b9
+## 🆕 Neu in b10
+
+Ergebnis des Code-Reviews, fünfter Teil (Umbau ohne neue Funktionen):
+
+- **Aufgeräumte Konfiguration:** Beim ersten Start entfernt die Integration einmalig die Optionen, die keine Wirkung mehr haben (Gruppenauswahl, HTTP-Timeout). Die Anpassung alter Einstellungen läuft jetzt als Migration von Home Assistant und nicht mehr bei jedem Start. Ein Wechsel zurück auf eine ältere Version bleibt möglich.
+- **DC-Tageszähler:** Er meldet den Tagesbeginn jetzt so, wie die Statistik von Home Assistant ihn erwartet, und richtet sich nach der Zeitzone von Home Assistant statt nach der Systemuhr. Die beiden berechneten DC-Zähler werden nicht mehr unnötig alle 30 Sekunden abgefragt.
+- **Entlastung:** Im HTML- und WebSocket-Modus wird die Seite der Box nicht mehr im Haupt-Thread von Home Assistant ausgewertet.
+- **InfluxDB:** Ein einzelner ungültiger Messwert (NaN) in der Datenbank ließ den ganzen Abruf scheitern. Nach drei Intervallen wären alle Entitäten `unavailable` geworden. Jetzt wird nur dieser Wert übersprungen.
+- **Umbau:** Die Code-Struktur ist aufgeräumt (eigene Module für den Coordinator und die Verbindungsschicht der Enpal API, doppelte Funktionen zusammengeführt). An Entity-IDs, Einheiten und Werten ändert sich nichts.
+
+## 📦 Aus b9
 
 Ergebnis des Code-Reviews, vierter Teil (Home-Assistant-Standards):
 
@@ -135,6 +145,7 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 - **Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer** oder die Enpal API. Das alte Wallbox Add-on wird nicht mehr genutzt.
 - Die Option "HTTP-Timeout" entfällt, sie hatte keine Wirkung.
 - Die Abhängigkeit `psutil` entfällt. Die Integration nutzt dafür die Home-Assistant-Integration `network`, die in jeder Installation vorhanden ist.
+- Nicht mehr genutzte Optionen werden beim ersten Start aus der Konfiguration entfernt.
 - WebSocket-, HTML- und InfluxDB-Modus sonst unverändert. Bestehende Einträge behalten ihre Datenquelle, die Umstellung auf die Enpal API wird nur angeboten.
 - "Automatisch erkennen" wählt jetzt die Enpal API, wenn die Box sie anbietet
 - Neue Abhängigkeit: `noiseprotocol==0.3.1` (wird von Home Assistant automatisch installiert)

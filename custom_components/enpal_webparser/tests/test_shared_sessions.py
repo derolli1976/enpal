@@ -32,10 +32,10 @@ _CSV = (
 @pytest_asyncio.fixture
 async def box():
     """Box page plus an InfluxDB that only answers with the right token."""
-    seen = {"auth": []}
+    seen = {"auth": [], "status": 200}
 
     async def _device_messages(request):
-        return web.Response(text=_HTML, content_type="text/html")
+        return web.Response(text=_HTML, content_type="text/html", status=seen["status"])
 
     async def _health(request):
         return web.json_response({"status": "pass"})
@@ -72,6 +72,17 @@ async def test_html_client_never_closes_the_shared_session(box, shared_session):
     assert result["sensors"]
     await client.close()
     assert not shared_session.closed
+
+
+@pytest.mark.asyncio
+async def test_html_client_raises_a_response_error(box, shared_session):
+    server, seen = box
+    seen["status"] = 503
+    client = EnpalHtmlClient(f"http://{server.host}:{server.port}", session=shared_session)
+    await client.connect()
+    with pytest.raises(aiohttp.ClientResponseError) as raised:
+        await client.fetch_data()
+    assert raised.value.status == 503
 
 
 @pytest.mark.asyncio

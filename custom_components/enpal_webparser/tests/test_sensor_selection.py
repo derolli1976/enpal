@@ -619,7 +619,8 @@ def test_daily_sensor_follows_the_total_sensor_itself(mock_hass, mock_coordinato
 
     def _update(at, watt):
         mock_coordinator.data = [{"name": name, "value": watt}]
-        with patch("custom_components.enpal_webparser.sensor.datetime") as mock_dt:
+        with patch("custom_components.enpal_webparser.sensor.datetime") as mock_dt, \
+                patch("custom_components.enpal_webparser.sensor.dt_util.now", return_value=at):
             mock_dt.now.return_value = at
             total._handle_coordinator_update()
 
@@ -634,3 +635,39 @@ def test_daily_sensor_follows_the_total_sensor_itself(mock_hass, mock_coordinato
     unsubscribe()  # e.g. the daily entity was removed
     _update(t0 + timedelta(days=1, minutes=10), 6000)
     assert daily.native_value == 0.0
+
+
+def test_daily_sensor_reports_last_reset_as_local_midnight(mock_hass):
+    """State class total needs last_reset as an aware datetime, not an attribute string."""
+    from datetime import date
+
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.enpal_webparser.sensor import DailyResetFromEntitySensor
+
+    daily = DailyResetFromEntitySensor(mock_hass, Mock())
+    daily._last_reset = date(2026, 12, 14)
+    assert daily.last_reset == dt_util.start_of_local_day(date(2026, 12, 14))
+    assert daily.last_reset.tzinfo is not None
+    assert "last_reset" not in daily.extra_state_attributes
+    assert daily.should_poll is False
+    # Home Assistant writes the attribute only for state class total, and the
+    # restore after a restart reads it back from there.
+    written = daily.state_attributes["last_reset"]
+    assert written == daily.last_reset.isoformat()
+    assert daily._parse_last_reset(written) == date(2026, 12, 14)
+
+
+@pytest.mark.parametrize("stored, expected", [
+    ("2026-12-14", "2026-12-14"),                    # attribute before b10
+    ("2026-12-14T00:00:00+01:00", "2026-12-14"),     # last_reset written by HA
+    (None, None),
+    ("garbage", None),
+])
+def test_daily_sensor_restores_both_last_reset_formats(stored, expected):
+    from datetime import date
+
+    from custom_components.enpal_webparser.sensor import DailyResetFromEntitySensor
+
+    parsed = DailyResetFromEntitySensor._parse_last_reset(stored)
+    assert parsed == (date.fromisoformat(expected) if expected else None)

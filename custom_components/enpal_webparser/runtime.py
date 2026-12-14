@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from homeassistant.config_entries import ConfigEntry
 
 if TYPE_CHECKING:
+    from homeassistant.const import Platform
     from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
     from .api import EnpalApiClient
@@ -32,7 +33,7 @@ if TYPE_CHECKING:
 class EnpalRuntimeData:
     """Clients and coordinators of one loaded entry."""
 
-    platforms: list[str]
+    platforms: list[Platform]
     main_device_id: Optional[str] = None
     # Client of the data source (Enpal API, WebSocket, HTML or InfluxDB).
     api_client: Optional[EnpalApiClient] = None

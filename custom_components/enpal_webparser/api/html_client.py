@@ -1,4 +1,5 @@
 """HTML client for Enpal Box using existing HTML parser"""
+import asyncio
 import logging
 from typing import Dict, Optional
 import aiohttp
@@ -50,40 +51,35 @@ class EnpalHtmlClient(EnpalApiClient):
             
         Raises:
             RuntimeError: If not connected
-            Exception: If HTTP request fails
+            aiohttp.ClientError: If the request fails or the box answers
+                with another status than 200 (logged by the coordinator)
         """
         if not self.connected:
             raise RuntimeError("Not connected to Enpal Box")
-        
-        url = f"{self.base_url}/deviceMessages"
-        
-        try:
-            _LOGGER.debug("[Enpal HTML Client] Fetching HTML from %s", url)
-            
-            async with self.session.get(url, timeout=30) as resp:
-                if resp.status != 200:
-                    raise Exception(f"HTTP {resp.status} from {url}")
-                
-                html = await resp.text()
-            
-            _LOGGER.debug("[Enpal HTML Client] HTML fetched, parsing...")
 
-            self.firmware_version = parse_firmware_version(html)
-            sensors = parse_enpal_html_sensors(html)
-            
-            _LOGGER.info(
-                "[Enpal HTML Client] Parsed %d sensors from HTML",
-                len(sensors)
-            )
-            
-            return {
-                'sensors': sensors,
-                'source': 'html',
-            }
-            
-        except Exception as e:
-            _LOGGER.error("[Enpal HTML Client] Fetch failed: %s", e)
-            raise
+        url = f"{self.base_url}/deviceMessages"
+        _LOGGER.debug("[Enpal HTML Client] Fetching HTML from %s", url)
+
+        async with self.session.get(url, timeout=30) as resp:
+            if resp.status != 200:
+                raise aiohttp.ClientResponseError(
+                    resp.request_info, resp.history, status=resp.status,
+                    message=f"HTTP {resp.status} from {url}",
+                )
+            html = await resp.text()
+
+        self.firmware_version = parse_firmware_version(html)
+        # Parsing some 300 rows with BeautifulSoup takes noticeable CPU time:
+        # keep it off the event loop.
+        sensors = await asyncio.get_running_loop().run_in_executor(
+            None, parse_enpal_html_sensors, html
+        )
+        _LOGGER.debug("[Enpal HTML Client] Parsed %d sensors from HTML", len(sensors))
+
+        return {
+            'sensors': sensors,
+            'source': 'html',
+        }
     
     async def close(self) -> None:
         """Close HTTP session"""

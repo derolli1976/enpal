@@ -21,6 +21,7 @@ import time
 from collections import deque
 from typing import Awaitable, Callable, Deque, Dict, List, Optional
 
+from ..const import NUMERIC_DEVICE_CLASSES
 from .base import EnpalApiClient
 from .protocol import (
     ComponentDescriptor,
@@ -45,14 +46,10 @@ _LOGGER = logging.getLogger(__name__)
 # entity states, so we still debounce slightly.
 _PUSH_DEBOUNCE_SECONDS = 2
 
-# Device classes whose sensor state must be numeric. The fast path refuses to
-# write a non-numeric value into these, so a misread RenderBatch row (e.g. a
-# timestamp-only update where the value string is absent) cannot turn an energy
-# counter "unavailable".
-_NUMERIC_DEVICE_CLASSES = frozenset({
-    "energy", "power", "voltage", "current", "temperature",
-    "frequency", "battery", "humidity", "pressure",
-})
+# The fast path refuses to write a non-numeric value into sensors of the
+# NUMERIC_DEVICE_CLASSES, so a misread RenderBatch row (e.g. a timestamp-only
+# update where the value string is absent) cannot turn an energy counter
+# "unavailable".
 
 # JS calls whose .NET caller deserialises the result into a value type or
 # dereferences it. Answering those with null raises inside the circuit and the
@@ -354,7 +351,10 @@ class EnpalWebSocketClient(EnpalApiClient):
                 raise ValueError(f"HTTP {resp.status} from {url}")
             html = await resp.text()
 
-        sensors = parse_enpal_html_sensors(html)
+        # BeautifulSoup is CPU heavy: keep it off the event loop.
+        sensors = await asyncio.get_running_loop().run_in_executor(
+            None, parse_enpal_html_sensors, html
+        )
         _LOGGER.debug("[Enpal WebSocket] Scraped %d sensors from /deviceMessages", len(sensors))
         return sensors
 
@@ -1014,7 +1014,7 @@ class EnpalWebSocketClient(EnpalApiClient):
         """Whether a baseline sensor is expected to hold a numeric state."""
         from ..utils import is_strict_number
 
-        if sensor.get("device_class") in _NUMERIC_DEVICE_CLASSES:
+        if sensor.get("device_class") in NUMERIC_DEVICE_CLASSES:
             return True
         value = sensor.get("value")
         return isinstance(value, str) and is_strict_number(value)

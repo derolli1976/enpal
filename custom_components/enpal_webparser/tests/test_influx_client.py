@@ -118,3 +118,16 @@ def test_system_state_expands_into_split_sensors(sensors_by_id):
 def test_no_value_longer_than_255(client, rows):
     for sensor in client.sensors_from_rows(rows):
         assert len(str(sensor["value"])) <= 255
+
+
+@pytest.mark.parametrize("raw", ["NaN", "nan", "+Inf", "-inf"])
+def test_non_finite_series_is_skipped_not_fatal(client, raw):
+    """One NaN/Inf series must not fail the whole poll (all entities would go unavailable)."""
+    rows = [
+        {"_field": "Power.DC.Total", "_value": raw, "_measurement": "inverter", "unit": "W"},
+        {"_field": "Voltage.Phase.A", "_value": "230.1", "_measurement": "inverter", "unit": "V"},
+    ]
+    sensors = client.sensors_from_rows(rows)
+    names = [s["name"] for s in sensors]
+    assert any("Voltage" in name for name in names)
+    assert not any("Power DC Total" in name or "Power.DC.Total" in name for name in names)

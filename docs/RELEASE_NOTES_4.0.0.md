@@ -1,8 +1,10 @@
-# 3.4.0 - Enpal API: die offizielle lokale Schnittstelle
+# 4.0.0 - Enpal API: die offizielle lokale Schnittstelle
 
-Mit 3.4.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware in der nächsten Zeit nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
+Mit 4.0.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware in der nächsten Zeit nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
 
-Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b9 zusammen.
+Außerdem ist die Integration gründlich überarbeitet. Dabei entfallen einige alte Funktionen, etwa die Auswahl der Sensorgruppen und das Wallbox Add-on. Deshalb ist 4.0.0 eine neue Hauptversion; was sich ändert, steht unter Kompatibilität.
+
+Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b10 zusammen.
 
 ---
 
@@ -49,6 +51,9 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 - **Weniger Optionen:** Die wirkungslose Option "HTTP-Timeout" ist entfernt.
 - **Umbenannte Entitäten:** Wallbox-Schalter, Moduswahl, Buttons, Wallbox-Leistung und der DC-Tageszähler funktionieren auch, wenn du ihre Bezugs-Entitäten umbenennst.
 - **Ohne psutil:** Die Gerätesuche ermittelt die eigenen Netzwerke über Home Assistant.
+- **DC-Tageszähler:** Er meldet den Tagesbeginn so, wie die Statistik von Home Assistant ihn erwartet, und richtet sich nach der Zeitzone von Home Assistant.
+- **InfluxDB:** Ein einzelner ungültiger Messwert (NaN) lässt nicht mehr den ganzen Abruf scheitern.
+- **Entlastung:** Die Seite der Box wird nicht mehr im Haupt-Thread von Home Assistant ausgewertet.
 - **Stabiler beim Neuladen und Entfernen** der Integration.
 
 ## 🧪 Getestet
@@ -63,6 +68,7 @@ _Wird nach Abschluss der Tests ergänzt._
 - **Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer** oder die Enpal API. Das alte Wallbox Add-on wird nicht mehr genutzt.
 - Die Option "HTTP-Timeout" entfällt, sie hatte keine Wirkung.
 - Die Abhängigkeit `psutil` entfällt.
+- Nicht mehr genutzte Optionen werden beim ersten Start aus der Konfiguration entfernt.
 - Bestehende Einträge behalten ihre Datenquelle. WebSocket, HTML und InfluxDB funktionieren weiter. Die Enpal API wird nur angeboten.
 - **Neue Mindestversion: Home Assistant 2024.8.0** (benötigt für die Fortschrittsanzeige beim Abrufen eines neuen Schlüssels).
 

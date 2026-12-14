@@ -43,6 +43,7 @@ from .enpal_api_flow import (
     skip_next_reload,
 )
 from .utils import (
+    box_base_url,
     firmware_supports_websocket,
     is_enpal_web_page,
     make_id,
@@ -119,12 +120,6 @@ def sanitize_url(raw_url: str) -> tuple[str, str | None]:
     return url, None
 
 
-def box_base_url(url: str) -> str:
-    """'http://ip/deviceMessages' -> 'http://ip' (the stored URL keeps its
-    historic form; only the HTML and WebSocket modes read that page)."""
-    return url.replace("/deviceMessages", "").rstrip("/")
-
-
 async def _fetch_html(session, url: str, timeout: int = 30) -> str | None:
     try:
         async with session.get(url, timeout=timeout) as response:
@@ -182,7 +177,7 @@ async def resolve_auto_data_source(hass, url: str) -> str:
 
 async def resolve_fallback_data_source(hass, url: str) -> str:
     """Data source without the Enpal API: WebSocket, else HTML."""
-    base_url = url.replace("/deviceMessages", "")
+    base_url = box_base_url(url)
     data_source = "websocket" if await detect_websocket_support(hass, base_url) else "html"
     _LOGGER.info("[Enpal] Auto-detected data source: %s", data_source)
     return data_source
@@ -240,7 +235,7 @@ async def validate_influx_settings(hass, url: str, user_input: dict[str, Any]) -
     token = (user_input.get("influx_token") or "").strip()
     if not token:
         return "influx_token_required"
-    base_url = url.replace("/deviceMessages", "")
+    base_url = box_base_url(url)
     client = EnpalInfluxClient(
         base_url,
         token=token,
@@ -485,7 +480,7 @@ async def process_user_input(hass, user_input: dict[str, Any]) -> tuple[dict[str
         data_source = await resolve_auto_data_source(hass, url_checked)
     elif data_source == "websocket":
         # Validate WebSocket is actually available
-        base_url = url_checked.replace("/deviceMessages", "")
+        base_url = box_base_url(url_checked)
         if not await detect_websocket_support(hass, base_url):
             _LOGGER.warning("[Enpal] WebSocket selected but not available, falling back to HTML")
             data_source = "html"
@@ -503,15 +498,10 @@ async def process_user_input(hass, user_input: dict[str, Any]) -> tuple[dict[str
             return None, errors
 
     return {
-        "url": url_checked,
-        "interval": user_input["interval"],
-        "use_wallbox": user_input.get("use_wallbox", False),
-        "data_source": data_source,
+        **build_entry_options(url_checked, user_input, data_source),
+        # Only the options form offers the wallbox sources.
         "wallbox_mode_source": user_input.get("wallbox_mode_source", "auto"),
         "wallbox_status_source": user_input.get("wallbox_status_source", "auto"),
-        "influx_token": user_input.get("influx_token", ""),
-        "influx_org": user_input.get("influx_org", "enpal"),
-        "influx_bucket": user_input.get("influx_bucket", "solar"),
     }, {}
 
 
@@ -531,6 +521,9 @@ def build_entry_options(url: str, user_input: dict[str, Any], data_source: str) 
 
 class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    # 1.2: without the options groups, excluded_groups and timeout
+    # (see async_migrate_entry).
+    MINOR_VERSION = 2
 
     def __init__(self):
         """Initialize the config flow."""
@@ -785,7 +778,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
                 self._api_auto_selected = data_source == DATA_SOURCE_ENPAL_API
 
             if data_source == "websocket" and not auto:
-                base_url = self._url.replace("/deviceMessages", "")
+                base_url = box_base_url(self._url)
                 if not await detect_websocket_support(self.hass, base_url):
                     _LOGGER.warning("[Enpal] WebSocket selected but not available, falling back to HTML")
                     data_source = "html"

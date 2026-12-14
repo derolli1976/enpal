@@ -10,6 +10,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 import custom_components.enpal_webparser as integration
+from custom_components.enpal_webparser import coordinator as coordinator_module
 from custom_components.enpal_webparser import last_known_data, sensor
 from custom_components.enpal_webparser.const import DOMAIN
 from custom_components.enpal_webparser.runtime import EnpalRuntimeData
@@ -110,7 +111,9 @@ def runtime(monkeypatch):
     state.api_check = Mock()
     monkeypatch.setattr(integration, "async_start_enpal_api_check", state.api_check)
     monkeypatch.setattr(integration, "WallboxApiClient", Client)
-    monkeypatch.setattr(sensor, "EnpalWebSocketClient", Client)
+    monkeypatch.setattr(coordinator_module, "EnpalWebSocketClient", Client)
+    # The main coordinator (coordinator.py) and the wallbox status one (sensor.py).
+    monkeypatch.setattr(coordinator_module, "DataUpdateCoordinator", Coordinator)
     monkeypatch.setattr(sensor, "DataUpdateCoordinator", Coordinator)
     monkeypatch.setattr(sensor.ir, "async_delete_issue", Mock())
     monkeypatch.setattr(sensor, "_find_wallbox_source", Mock(return_value="wallbox_energy"))
@@ -336,3 +339,47 @@ async def test_enpal_api_client_is_closed_when_the_start_fails(monkeypatch, fail
         with pytest.raises(RuntimeError, match="boom"):
             await task
     assert closed == [True]
+
+
+# ---------------------------------------------------------------------------
+# Config entry migration (1.1 -> 1.2)
+# ---------------------------------------------------------------------------
+
+def _migration_entry(version, minor_version, options):
+    return SimpleNamespace(
+        entry_id="e1", version=version, minor_version=minor_version, options=options
+    )
+
+
+@pytest.mark.asyncio
+async def test_migration_removes_stale_options():
+    hass = SimpleNamespace(config_entries=SimpleNamespace(async_update_entry=Mock()))
+    entry = _migration_entry(1, 1, {
+        "url": "http://192.168.1.50/deviceMessages", "interval": 60,
+        "groups": ["Battery"], "excluded_groups": ["Wallbox"], "timeout": 30,
+        "use_wallbox_addon": True,
+    })
+
+    assert await integration.async_migrate_entry(hass, entry)
+    hass.config_entries.async_update_entry.assert_called_once_with(
+        entry,
+        options={
+            "url": "http://192.168.1.50/deviceMessages", "interval": 60,
+            "data_source": "html", "use_wallbox": True,
+        },
+        minor_version=2,
+    )
+
+
+@pytest.mark.asyncio
+async def test_migration_keeps_current_entries_and_rejects_newer_ones():
+    hass = SimpleNamespace(config_entries=SimpleNamespace(async_update_entry=Mock()))
+    assert await integration.async_migrate_entry(hass, _migration_entry(1, 2, {"interval": 60}))
+    hass.config_entries.async_update_entry.assert_not_called()
+    assert not await integration.async_migrate_entry(hass, _migration_entry(2, 1, {}))
+
+
+def test_new_entries_are_created_as_version_1_2():
+    from custom_components.enpal_webparser.config_flow import EnpalConfigFlow
+
+    assert (EnpalConfigFlow.VERSION, EnpalConfigFlow.MINOR_VERSION) == (1, 2)
