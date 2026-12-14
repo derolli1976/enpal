@@ -20,7 +20,7 @@
       },
       "manual": {
         "title": "Manual Setup",
-        "description": "Enter the IP address of your Enpal Box, e.g. 192.168.2.70. Your router lists it.",
+        "description": "Enter the IP address of your Enpal Box, e.g. 192.168.1.50. Your router lists it.",
         "data": {
           "url": "IP address of the Enpal Box"
         }
@@ -74,7 +74,7 @@
       "discovery": "Searching your network for the Enpal Box. This takes up to 2 minutes."
     },
     "error": {
-      "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.2.70) or a URL starting with http://.",
+      "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.1.50) or a URL starting with http://.",
       "unreachable": "The Enpal Box cannot be reached at this address. Check the IP address and that Home Assistant and the box are on the same network.",
       "no_devices_found": "No Enpal devices found on your network. Please use manual setup.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation. The input fields then appear at the bottom of the form.",
@@ -156,7 +156,7 @@
       "api_psk_wait": "Waiting for the Enpal Box at {host}. After switching on it takes a while until it answers and the setup window is open (up to 1.5 minutes)."
     },
     "error": {
-      "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.2.70) or a URL starting with http://.",
+      "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.1.50) or a URL starting with http://.",
       "unreachable": "The Enpal Box cannot be reached at this address. Check the IP address and that Home Assistant and the box are on the same network.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation.",
       "influx_unreachable": "The box's InfluxDB is not reachable or token/organisation/bucket are wrong. Check the values and that the box is powered on.",

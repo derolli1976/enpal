@@ -20,7 +20,7 @@
       },
       "manual": {
         "title": "Manuelle Einrichtung",
-        "description": "Gib die IP-Adresse deiner Enpal Box ein, z. B. 192.168.2.70. Du findest sie in deinem Router.",
+        "description": "Gib die IP-Adresse deiner Enpal Box ein, z. B. 192.168.1.50. Du findest sie in deinem Router.",
         "data": {
           "url": "IP-Adresse der Enpal Box"
         }
@@ -74,7 +74,7 @@
       "discovery": "Suche die Enpal Box in deinem Netzwerk. Das dauert bis zu 2 Minuten."
     },
     "error": {
-      "invalid_format": "Ungültige Adresse. Gib die IP-Adresse der Enpal Box ein (z. B. 192.168.2.70) oder eine URL, die mit http:// beginnt.",
+      "invalid_format": "Ungültige Adresse. Gib die IP-Adresse der Enpal Box ein (z. B. 192.168.1.50) oder eine URL, die mit http:// beginnt.",
       "unreachable": "Die Enpal Box ist unter dieser Adresse nicht erreichbar. Prüfe die IP-Adresse und ob Home Assistant und Box im selben Netz sind.",
       "no_devices_found": "Keine Enpal Box in deinem Netzwerk gefunden. Nutze bitte die manuelle Einrichtung.",
       "influx_token_required": "Für die Datenquelle InfluxDB wird ein Zugriffstoken benötigt. Öffne ein Ticket über den Enpal Chatbot in der Enpal App und frage Token und Organisation an. Danach erscheinen die Eingabefelder unten im Formular.",
@@ -156,7 +156,7 @@
       "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten)."
     },
     "error": {
-      "invalid_format": "Ungültige Adresse. Gib die IP-Adresse der Enpal Box ein (z. B. 192.168.2.70) oder eine URL, die mit http:// beginnt.",
+      "invalid_format": "Ungültige Adresse. Gib die IP-Adresse der Enpal Box ein (z. B. 192.168.1.50) oder eine URL, die mit http:// beginnt.",
       "unreachable": "Die Enpal Box ist unter dieser Adresse nicht erreichbar. Prüfe die IP-Adresse und ob Home Assistant und Box im selben Netz sind.",
       "influx_token_required": "Für die Datenquelle InfluxDB wird ein Zugriffstoken benötigt. Öffne ein Ticket über den Enpal Chatbot in der Enpal App und frage Token und Organisation an.",
       "influx_unreachable": "Die InfluxDB der Box ist nicht erreichbar oder Token/Organisation/Bucket sind falsch. Prüfe die Werte und dass die Box eingeschaltet ist.",

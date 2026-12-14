@@ -40,7 +40,7 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 
 - **Firmware 8.53:** Die Box und ihre Firmware-Version werden wieder erkannt. Der Hinweis "HTML-Modus funktioniert nicht mehr" erscheint nur noch, wenn die Box wirklich keine Daten liefert.
 - **Einrichtung:** Der Assistent erscheint vollständig in deiner Sprache. "Keines davon" bei der Gerätesuche führt jetzt zur manuellen Eingabe.
-- **Manuelle Einrichtung:** Die reine IP-Adresse der Box reicht, z. B. `192.168.2.70`. `http://` und `/deviceMessages` ergänzt die Integration selbst.
+- **Manuelle Einrichtung:** Die reine IP-Adresse der Box reicht, z. B. `192.168.1.50`. `http://` und `/deviceMessages` ergänzt die Integration selbst.
 - **Gerätesuche:** Die Suche zeigt eine Fortschrittsanzeige und hört auf, sobald sie eine Box gefunden hat. In größeren Netzen brach sie vorher nach etwa einer Minute mit "Unknown error occurred" ab, obwohl sie die Box schon gefunden hatte.
 - **Weniger Log-Einträge** und keine Warnungen mehr ab Home Assistant 2026.12.
 - **DC-Energiezähler:** Fehlt die DC-Leistung kurz, zählt der Zähler für die Lücke nichts mehr hinzu.
