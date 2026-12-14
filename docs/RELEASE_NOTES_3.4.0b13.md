@@ -12,7 +12,7 @@ Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als D
 
 Ergebnis des Code-Reviews, achter und letzter Teil:
 
-- **Wallbox-Quellen bleiben erhalten:** Hast du die Quelle für Lademodus oder Status der Wallbox selbst gewählt, etwa über die Reparatur, konnte das Speichern der Optionen sie auf "auto" zurücksetzen. Das passierte, wenn die Box die Quelle beim Öffnen der Optionen nicht auflistete, zum Beispiel weil sie gerade nicht erreichbar war. Die gespeicherte Quelle bleibt jetzt in der Auswahl und wird beibehalten.
+- **Wallbox-Quellen bleiben erhalten:** Die Auswahl der Quelle für Lademodus und Status der Wallbox zeigte nur, was die Webseite der Box gerade auflistete. Mit Firmware 8.51 im WebSocket-Modus listet die Seite keine Wallbox-Werte, sonst fehlten sie, wenn die Box nicht erreichbar war. Eine selbst gewählte Quelle, etwa aus der Reparatur, ging dann beim Speichern der Optionen verloren. Jetzt zeigt die Auswahl in den Optionen und in der Reparatur die Wallbox-Werte, die die Integration von der Box bekommt, und die gespeicherte Quelle bleibt immer erhalten.
 - **Robuster gegen fehlerhafte Daten der Box:** Eine kaputte oder ungewöhnlich aufgebaute Nachricht konnte im WebSocket-Modus Home Assistant lange beschäftigen oder die Verbindung beenden. Jetzt verwirft die Integration solche Nachrichten. Bei der Enpal API lehnt sie zu große Nachrichten ab, bevor sie sie zwischenspeichert.
 - **Abgesicherte Prüfungen auf GitHub:** Die automatischen Prüfungen nutzen feste Versionen der GitHub Actions und nur die Rechte, die sie brauchen. An der Integration selbst ändert das nichts.
 
