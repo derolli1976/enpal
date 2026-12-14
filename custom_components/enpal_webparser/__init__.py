@@ -89,31 +89,29 @@ async def _async_start_enpal_api(hass: HomeAssistant, entry: ConfigEntry):
     return client
 
 
-# Options without effect since 3.4.0b6/b8 (group selection, HTTP timeout);
-# version 1.2 of the config entry no longer has them.
-_STALE_OPTIONS = ("groups", "excluded_groups", "timeout")
+# Options without effect: group selection and HTTP timeout (1.2), the
+# wallbox switch (1.3, the wallbox is set up when the box reports one).
+_STALE_OPTIONS = ("groups", "excluded_groups", "timeout", "use_wallbox", "use_wallbox_addon")
 
 
 def migrate_options(options: dict) -> dict:
-    """Options of a version 1.1 config entry in the form of version 1.2."""
+    """Options of an older config entry in the form of version 1.3."""
     new_options = {key: value for key, value in options.items() if key not in _STALE_OPTIONS}
     # Entries from before the data source choice read the HTML page.
     new_options.setdefault("data_source", "html")
-    if "use_wallbox_addon" in new_options:
-        new_options["use_wallbox"] = new_options.pop("use_wallbox_addon")
     return new_options
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Bring a config entry to version 1.2 (removes the stale options)."""
+    """Bring a config entry to version 1.3 (removes the stale options)."""
     if entry.version > 1:
         # Written by a newer version of the integration.
         return False
-    if entry.minor_version < 2:
+    if entry.minor_version < 3:
         hass.config_entries.async_update_entry(
-            entry, options=migrate_options(dict(entry.options)), minor_version=2
+            entry, options=migrate_options(dict(entry.options)), minor_version=3
         )
-        _LOGGER.info("[Enpal] Config entry %s migrated to version 1.2", entry.entry_id)
+        _LOGGER.info("[Enpal] Config entry %s migrated to version 1.3", entry.entry_id)
     return True
 
 
@@ -122,16 +120,28 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+async def _async_wallbox_page_available(hass: HomeAssistant, entry: ConfigEntry,
+                                        data_source: str) -> bool:
+    """Whether the box has the /wallbox page (firmware 8.50 or newer).
+
+    WebSocket mode needs that firmware anyway. HTML and InfluxDB mode ask
+    the box for its firmware; an unknown version counts as new enough.
+    """
+    if data_source == "websocket":
+        return True
+    from .config_flow import get_firmware_version, wallbox_firmware_ok
+
+    return wallbox_firmware_ok(await get_firmware_version(hass, entry.options.get("url", "")))
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry) -> bool:
     _LOGGER.info("[Enpal] async_setup_entry started for entry_id: %s", entry.entry_id)
 
     main_device_id = async_setup_devices(hass, entry)
 
-    use_wallbox = entry.options.get("use_wallbox", False)
-    
-    platforms = [Platform.SENSOR]
-    if use_wallbox:
-        platforms.extend([Platform.BUTTON, Platform.SWITCH, Platform.SELECT])
+    # The wallbox platforms are always set up; they stay empty until the box
+    # delivers wallbox values (wallbox_api.async_on_wallbox).
+    platforms = [Platform.SENSOR, Platform.BUTTON, Platform.SWITCH, Platform.SELECT]
 
     runtime = EnpalRuntimeData(platforms=platforms, main_device_id=main_device_id)
     entry.runtime_data = runtime
@@ -142,23 +152,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry) -> boo
         api_client = await _async_start_enpal_api(hass, entry)
         runtime.api_client = api_client
 
-    # Create shared wallbox client for all wallbox platforms
-    if use_wallbox:
-        enpal_base_url = box_base_url(entry.options.get("url", ""))
-
-        if api_client is not None:
-            # Enpal API: control runs over the same encrypted session.
-            wallbox_client = EnpalApiWallboxClient(hass, api_client)
-            _LOGGER.info("[Enpal] Wallbox controlled through the Enpal API")
-        else:
-            # WebSocket, HTML and InfluxDB: the buttons of the Blazor /wallbox
-            # page of the box (firmware 8.50+); the database of the InfluxDB
-            # mode only provides sensor values.
-            wallbox_client = WallboxApiClient(hass, enpal_base_url=enpal_base_url)
-            _LOGGER.info("[Enpal] Wallbox controlled through the /wallbox page of %s",
-                         enpal_base_url)
-
-        runtime.wallbox_client = wallbox_client
+    # Shared wallbox client of the wallbox platforms.
+    enpal_base_url = box_base_url(entry.options.get("url", ""))
+    if api_client is not None:
+        # Enpal API: control runs over the same encrypted session.
+        runtime.wallbox_client = EnpalApiWallboxClient(hass, api_client)
+    elif await _async_wallbox_page_available(hass, entry, data_source):
+        # WebSocket, HTML and InfluxDB: the buttons of the Blazor /wallbox
+        # page of the box (firmware 8.50+); the database of the InfluxDB
+        # mode only provides sensor values.
+        runtime.wallbox_client = WallboxApiClient(hass, enpal_base_url=enpal_base_url)
+    else:
+        _LOGGER.info("[Enpal] Firmware before 8.50: no wallbox control")
 
     _LOGGER.info("[Enpal] Setting up platforms for entry: %s", platforms)
 
@@ -230,8 +235,25 @@ async def async_unload_entry(hass: HomeAssistant, entry: EnpalConfigEntry) -> bo
     return unloaded
 
 
+# Prefixes of the repair issues raised per config entry ("<prefix>_<entry_id>").
+ENTRY_ISSUE_PREFIXES = (
+    "enpal_api_available",
+    "legacy_wallbox_addon",
+    "wallbox_status_source_missing",
+    "html_mode_unsupported_firmware",
+)
+
+
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Drop the stored Enpal API key list of a removed entry."""
+    """Drop the stored Enpal API key list and the repair issues of a removed entry.
+
+    Without this the issues stayed until the next restart and their repair
+    flow ended with "entry not found".
+    """
+    from homeassistant.helpers import issue_registry as ir
+
     from .enpal_api_keys import async_remove_key_store
 
     await async_remove_key_store(hass, entry.entry_id)
+    for prefix in ENTRY_ISSUE_PREFIXES:
+        ir.async_delete_issue(hass, DOMAIN, f"{prefix}_{entry.entry_id}")

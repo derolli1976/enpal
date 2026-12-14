@@ -27,6 +27,7 @@ from .wallbox_api import (
     WALLBOX_MODE_UNIQUE_ID,
     WALLBOX_STATUS_UNIQUE_ID,
     WallboxApiClient,
+    async_on_wallbox,
     wallbox_sensor_entity_id,
 )
 
@@ -37,34 +38,27 @@ MODES = ("eco", "full", "solar", "smart")
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    if not config_entry.options.get("use_wallbox", False):
-        _LOGGER.debug("[Enpal] Wallbox control is disabled, skipping button setup.")
-        return
+    """Add the wallbox buttons once the box delivers wallbox values."""
 
-    _LOGGER.info("[Enpal] Setting up Wallbox buttons")
+    def _add() -> None:
+        api_client = config_entry.runtime_data.wallbox_client
+        # The last argument is the entity id from before 4.0.0, when the
+        # buttons had German names ("Wallbox Ladevorgang starten").
+        buttons = [
+            EnpalWallboxButton(hass, api_client, "start", "start_charging",
+                               "button.wallbox_ladevorgang_starten"),
+            EnpalWallboxButton(hass, api_client, "stop", "stop_charging",
+                               "button.wallbox_ladevorgang_stoppen"),
+        ]
+        for mode in MODES:
+            buttons.append(EnpalWallboxButton(
+                hass, api_client, f"set_{mode}", f"set_mode_{mode}",
+                f"button.wallbox_modus_{mode}_aktivieren",
+            ))
+        async_add_entities(buttons)
+        _LOGGER.info("[Enpal] Wallbox buttons added")
 
-    # Use shared wallbox client from entry data
-    api_client = config_entry.runtime_data.wallbox_client
-    if api_client is None:
-        _LOGGER.error("[Enpal] No wallbox client available, skipping button setup")
-        return
-
-    # The last argument is the entity id from before 4.0.0, when the buttons
-    # had German names ("Wallbox Ladevorgang starten").
-    buttons = [
-        EnpalWallboxButton(hass, api_client, "start", "start_charging",
-                           "button.wallbox_ladevorgang_starten"),
-        EnpalWallboxButton(hass, api_client, "stop", "stop_charging",
-                           "button.wallbox_ladevorgang_stoppen"),
-    ]
-    for mode in MODES:
-        buttons.append(EnpalWallboxButton(
-            hass, api_client, f"set_{mode}", f"set_mode_{mode}",
-            f"button.wallbox_modus_{mode}_aktivieren",
-        ))
-
-    async_add_entities(buttons)
-    _LOGGER.info("[Enpal] Wallbox buttons successfully added")
+    async_on_wallbox(hass, config_entry, _add)
 
 
 class EnpalWallboxButton(EnpalDeviceEntity, ButtonEntity):

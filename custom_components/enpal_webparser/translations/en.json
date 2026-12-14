@@ -9,6 +9,9 @@
         }
       },
       "discovery": {
+        "title": "Search for the Enpal Box"
+      },
+      "discovery_result": {
         "title": "Discovered Enpal Devices",
         "description": "Found {discovered_count} device(s) on your network. Select your device:",
         "data": {
@@ -17,17 +20,16 @@
       },
       "manual": {
         "title": "Manual Setup",
-        "description": "Enter the URL of your Enpal device's web interface",
+        "description": "Enter the IP address of your Enpal Box, e.g. 192.168.1.50. Your router lists it.",
         "data": {
-          "url": "URL / IP address of the Enpal Box"
+          "url": "IP address of the Enpal Box"
         }
       },
       "configure": {
         "title": "Configure Enpal Integration",
-        "description": "Configure settings for device at: {url}\n\n{firmware_warning}",
+        "description": "Enpal Box at {url}\n\n{firmware_warning}",
         "data": {
           "interval": "Polling interval (in seconds) - Intervals below 60 seconds are not recommended!",
-          "use_wallbox": "Enable Wallbox control (needs firmware 8.50 or newer, or the Enpal API)",
           "influx_token": "InfluxDB access token (only for the InfluxDB data source, available from Enpal on request)",
           "influx_org": "InfluxDB organisation (default: enpal)",
           "influx_bucket": "InfluxDB bucket (default: solar)",
@@ -68,12 +70,12 @@
       }
     },
     "progress": {
-      "api_psk_wait": "Waiting for the Enpal Box at {host}. After switching on it takes a while until it answers and the setup window is open (up to 1.5 minutes)."
+      "api_psk_wait": "Waiting for the Enpal Box at {host}. After switching on it takes a while until it answers and the setup window is open (up to 1.5 minutes).",
+      "discovery": "Searching your network for the Enpal Box. This takes up to 2 minutes."
     },
     "error": {
-      "invalid_format": "Invalid URL - it must start with http:// and contain a valid IP address or hostname.",
-      "unreachable": "The URL could not be reached - please check the connection and address.",
-      "wallbox_firmware_too_old": "Wallbox control needs firmware 8.50 or newer, or the Enpal API. The firmware of this box is older.",
+      "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.1.50) or a URL starting with http://.",
+      "unreachable": "The Enpal Box cannot be reached at this address. Check the IP address and that Home Assistant and the box are on the same network.",
       "no_devices_found": "No Enpal devices found on your network. Please use manual setup.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation. The input fields then appear at the bottom of the form.",
       "influx_unreachable": "The box's InfluxDB is not reachable or token/organisation/bucket are wrong. Check the values and that the box is powered on.",
@@ -100,9 +102,8 @@
         "title": "Adjust Options",
         "description": "Here you can configure additional settings\n\n{firmware_warning}",
         "data": {
-          "url": "URL / IP address of the Enpal Box",
+          "url": "IP address of the Enpal Box",
           "interval": "Polling interval (in seconds) - Intervals below 60 seconds are not recommended!",
-          "use_wallbox": "Enable Wallbox control (needs firmware 8.50 or newer, or the Enpal API)",
           "wallbox_mode_source": "Wallbox charge mode sensor (firmware 8.50+) - leave on Auto-detect unless the wrong sensor is used",
           "wallbox_status_source": "Wallbox status sensor (firmware 8.50+) - leave on Auto-detect unless the wrong sensor is used",
           "influx_token": "InfluxDB access token (only for the InfluxDB data source, available from Enpal on request)",
@@ -110,6 +111,9 @@
           "influx_bucket": "InfluxDB bucket (default: solar)",
           "api_psk_action": "Enpal API key (only for the Enpal API data source)",
           "data_source": "Data source"
+        },
+        "data_description": {
+          "influx_token": "Leave empty to keep the stored token. The token is never shown."
         }
       },
       "api_psk": {
@@ -152,9 +156,8 @@
       "api_psk_wait": "Waiting for the Enpal Box at {host}. After switching on it takes a while until it answers and the setup window is open (up to 1.5 minutes)."
     },
     "error": {
-      "invalid_format": "Invalid URL - it must start with http:// and contain a valid IP address or hostname.",
-      "unreachable": "The URL could not be reached - please check the connection and address.",
-      "wallbox_firmware_too_old": "Wallbox control needs firmware 8.50 or newer, or the Enpal API. The firmware of this box is older.",
+      "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.1.50) or a URL starting with http://.",
+      "unreachable": "The Enpal Box cannot be reached at this address. Check the IP address and that Home Assistant and the box are on the same network.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation.",
       "influx_unreachable": "The box's InfluxDB is not reachable or token/organisation/bucket are wrong. Check the values and that the box is powered on.",
       "enrol_window_closed": "The setup window of the Enpal Box is not open. If the box has just started up, wait a moment and confirm again. Otherwise switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",
@@ -254,7 +257,7 @@
         "step": {
           "select": {
             "title": "Select Wallbox status sensor",
-            "description": "Wallbox control is enabled, but no matching status sensor was detected automatically. This can happen with some firmware versions that use a different sensor name. Pick the sensor that shows the Wallbox status (e.g. Available/Charging).",
+            "description": "The box reports a wallbox, but no matching status sensor was detected automatically. This can happen with some firmware versions that use a different sensor name. Pick the sensor that shows the Wallbox status (e.g. Available/Charging).",
             "data": {
               "wallbox_status_source": "Wallbox status sensor"
             }
@@ -339,12 +342,12 @@
     "setup_mode": {
       "options": {
         "discover": "Auto-discover Enpal boxes on the network",
-        "manual": "Manual setup (enter URL)"
+        "manual": "Manual setup (enter the IP address)"
       }
     },
     "discovered_device": {
       "options": {
-        "manual": "Enter URL manually"
+        "manual": "Enter the IP address manually"
       }
     },
     "data_source": {

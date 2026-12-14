@@ -469,6 +469,41 @@ async def test_briefly_missing_value_keeps_the_last_value():
 
 
 @pytest.mark.asyncio
+async def test_state_reading_is_held_longer_than_a_measurement():
+    # The box reads Inverter.System.State only every ~500 s and reports it as
+    # missing for an hour in between; state readings (no unit) keep their
+    # value for the long hold time, measurements only for the short one.
+    async with _box_and_client() as (box, client):
+        client.missing_grace = 0.3
+        client.state_missing_grace = 1.5
+        await client.connect()
+        await box.push([make_value("Inverter.System.State", 6, device_type="inverter")])
+
+        def _state():
+            return {make_id(s["name"]): s for s in client.sensors()}
+
+        assert await _wait_for(lambda: "inverter_system_state_decimal" in _state())
+        stale = "Time difference between values is too large. 503 Seconds."
+        missing = make_value("Inverter.System.State", None, device_type="inverter",
+                             status="missing")
+        missing["reason"] = stale
+        await box.push([missing, make_value("Energy.Grid.Import.Lifetime", None,
+                                            device_type="inverter", status="missing")])
+        assert await _wait_for(lambda: _grid_import(client)["available"] is False)
+        held = _state()
+        assert held["inverter_system_state_decimal"]["available"] is not False
+        assert held["inverter_system_state_grid_connected"]["available"] is not False
+        assert await _wait_for(
+            lambda: _state()["inverter_system_state_decimal"]["available"] is False, timeout=3)
+
+
+def test_default_hold_times():
+    from custom_components.enpal_webparser.api import enpal_api_client as m
+    assert m.MISSING_GRACE == 120
+    assert m.STATE_MISSING_GRACE == 7200
+
+
+@pytest.mark.asyncio
 async def test_missing_value_repeated_within_grace_expires_once():
     async with _box_and_client() as (box, client):
         client.missing_grace = 0.5

@@ -30,6 +30,7 @@ from .wallbox_api import (
     WALLBOX_MODE_UNIQUE_ID,
     WALLBOX_STATUS_UNIQUE_ID,
     WallboxApiClient,
+    async_on_wallbox,
     wallbox_sensor_entity_id,
 )
 
@@ -37,17 +38,14 @@ _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    if not config_entry.options.get("use_wallbox", False):
-        return
-
-    # Use shared wallbox client from entry data
-    api_client = config_entry.runtime_data.wallbox_client
-    if api_client is None:
-        _LOGGER.error("[Enpal] No wallbox client available, skipping switch setup")
-        return
-
+    """Add the charging switch once the box delivers wallbox values."""
     interval = config_entry.options.get("interval", DEFAULT_INTERVAL)
-    async_add_entities([EnpalWallboxSwitch(hass, api_client, interval)], True)
+
+    def _add() -> None:
+        api_client = config_entry.runtime_data.wallbox_client
+        async_add_entities([EnpalWallboxSwitch(hass, api_client, interval)], True)
+
+    async_on_wallbox(hass, config_entry, _add)
 
 
 class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):

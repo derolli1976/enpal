@@ -15,7 +15,8 @@ Das Release fasst die Betas 3.4.0b4, 3.4.0b5 und 3.9.9b1 zusammen.
 - Du bekommst alle Werte der Box, auch die, die auf der Weboberfläche ausgeblendet sind.
 - Entity-IDs, Historie, Statistiken und Energy Dashboard bleiben erhalten. Ausnahme sind die Lebenszeitzähler der Batterie, wenn deine Box sie bisher am Wechselrichter zeigte (siehe Kompatibilität).
 - Die Wallbox (Start, Stopp, Lademodus) läuft über dieselbe Verbindung.
-- Meldet die Box einen Wert kurz als fehlend, behält die Integration bis zu 60 Sekunden den letzten Wert. So flackert z. B. der Zähler für den Netzbezug nicht, den manche Boxen bei höherem Bezug immer wieder kurz verwerfen.
+- Meldet die Box einen Wert kurz als fehlend, behält die Integration bis zu 2 Minuten den letzten Wert. So flackert z. B. der Zähler für den Netzbezug nicht, den manche Boxen bei höherem Bezug immer wieder kurz verwerfen.
+- Zustandswerte ohne Einheit, etwa der System State des Wechselrichters mit seinen abgeleiteten Sensoren, Seriennummern und Softwareversionen, behalten ihren letzten Wert bis zu 2 Stunden. Die Box liest manche davon nur alle paar Minuten und meldet sie dazwischen bis zu 70 Minuten lang als fehlend. Die Weboberfläche zeigt in dieser Zeit den letzten Wert, so bleiben sie auch mit der Enpal API sichtbar.
 - Liefert die Box den Gesamtverbrauch nicht (Anlagen mit Huawei-Wechselrichter), berechnet die Integration ihn wie die Weboberfläche der Box: Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung. Einzelne Werte, die die Box trotzdem ab und zu schickt, übernimmt sie nicht. Auf Firmware 8.53 ist der Gesamtverbrauch der Box im Dezember 2026 um rund 2660 kWh gesprungen und dann stehen geblieben. Der Tageszähler und die übrigen Zähler liefen richtig weiter.
 
 In der Auswahl der Datenquelle ist die Enpal API noch als Beta gekennzeichnet, bis sie auf mehr Boxen im Einsatz ist.
@@ -39,6 +40,8 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 
 - **Firmware 8.53:** Die Box und ihre Firmware-Version werden wieder erkannt. Der Hinweis "HTML-Modus funktioniert nicht mehr" erscheint nur noch, wenn die Box wirklich keine Daten liefert.
 - **Einrichtung:** Der Assistent erscheint vollständig in deiner Sprache. "Keines davon" bei der Gerätesuche führt jetzt zur manuellen Eingabe.
+- **Manuelle Einrichtung:** Die reine IP-Adresse der Box reicht, z. B. `192.168.1.50`. `http://` und `/deviceMessages` ergänzt die Integration selbst.
+- **Gerätesuche:** Die Suche zeigt eine Fortschrittsanzeige und hört auf, sobald sie eine Box gefunden hat. In größeren Netzen brach sie vorher nach etwa einer Minute mit "Unknown error occurred" ab, obwohl sie die Box schon gefunden hatte.
 - **Weniger Log-Einträge** und keine Warnungen mehr ab Home Assistant 2026.12.
 - **DC-Energiezähler:** Fehlt die DC-Leistung kurz, zählt der Zähler für die Lücke nichts mehr hinzu.
 - **Schutz vor Zählersprüngen:** Liefert die Box kurzzeitig einen unmöglichen Zählerstand (z. B. 22264 kWh im Tageszähler), bleibt der letzte Wert stehen. Hält der neue Stand 2 Minuten an, wird er übernommen, etwa beim Zurücksetzen der Tageszähler um Mitternacht.
@@ -74,6 +77,7 @@ _Wird nach Abschluss der Tests ergänzt._
 - Ist die Box nicht erreichbar, werden die Entitäten nach drei Abfrageintervallen `unavailable`.
 - Die Auswahl der Sensorgruppen entfällt. Im WebSocket-Modus können dadurch einige neue Sensoren erscheinen.
 - **Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer** oder die Enpal API. Das alte Wallbox Add-on wird nicht mehr genutzt.
+- **Keine Option "Wallbox-Steuerung aktivieren" mehr:** Meldet die Box eine Wallbox, richtet die Integration Steuerung und Status selbst ein. Hattest du die Option bisher aus, bekommst du die Wallbox-Entitäten jetzt dazu. Brauchst du sie nicht, deaktiviere sie. Die Option wird beim ersten Start aus der Konfiguration entfernt.
 - Die Option "HTTP-Timeout" entfällt, sie hatte keine Wirkung.
 - Die Abhängigkeit `psutil` entfällt.
 - Nicht mehr genutzte Optionen werden beim ersten Start aus der Konfiguration entfernt.

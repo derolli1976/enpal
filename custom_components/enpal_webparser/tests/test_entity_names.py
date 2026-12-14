@@ -101,8 +101,8 @@ async def _fixed_entities() -> list:
     hass = Mock()
     hass.data = {}
     entry = SimpleNamespace(
-        options={"use_wallbox": True},
-        runtime_data=SimpleNamespace(wallbox_client=Mock()),
+        options={},
+        runtime_data=SimpleNamespace(wallbox_client=Mock(), wallbox_ready=True),
     )
     buttons = []
     await button_platform.async_setup_entry(hass, entry, buttons.extend)

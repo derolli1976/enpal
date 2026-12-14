@@ -102,7 +102,14 @@ RATE_LIMIT_RETRIES = 2
 # available. The box drops values for short moments (e.g. its rate-of-change
 # check rejects Energy.Grid.Import.Lifetime above about 350 W of import);
 # only a longer gap shows as unavailable.
-MISSING_GRACE = 60
+MISSING_GRACE = 120
+# The same for state readings without a unit (Inverter.System.State and its
+# split sensors, running state, serial numbers, versions, modes). The box
+# reads some of them only every ~500 s and reports them as missing ("Time
+# difference between values is too large") for 60 to 70 minutes in between.
+# The web page keeps showing the last value, so users know them as always
+# present.
+STATE_MISSING_GRACE = 120 * 60
 
 # Total consumption counter. Huawei based boxes report it as unsupported; the
 # box's web page calculates it from the other lifetime counters (kWh):
@@ -216,6 +223,7 @@ class EnpalLocalApiClient(EnpalApiClient):
         # Readings held at their last value although the box reports them as
         # not available: since when, and the timer that ends the hold.
         self.missing_grace: float = MISSING_GRACE
+        self.state_missing_grace: float = STATE_MISSING_GRACE
         self._missing_since: Dict[str, float] = {}
         self._missing_timers: Dict[str, asyncio.TimerHandle] = {}
         # Highest calculated total consumption so far: the counter must not
@@ -714,8 +722,9 @@ class EnpalLocalApiClient(EnpalApiClient):
         """Whether to keep the last value of a reading the box drops briefly.
 
         A reading that had a value keeps it for ``missing_grace`` seconds
-        while the box reports it as not available; a timer then marks it
-        unavailable unless a valid value came in between.
+        (``state_missing_grace`` for state readings without a unit) while the
+        box reports it as not available; a timer then marks it unavailable
+        unless a valid value came in between.
         """
         if value.get("status", "available") == "available":
             self._end_missing_hold(key)
@@ -724,16 +733,23 @@ class EnpalLocalApiClient(EnpalApiClient):
         if not previous or not all(s.get("available", True) for s in previous):
             return False  # no value to hold, or already shown as unavailable
         since = self._missing_since.setdefault(key, now)
-        if now - since >= self.missing_grace:
+        grace = self._missing_grace_for(previous)
+        if now - since >= grace:
             self._end_missing_hold(key)
             return False
         if key not in self._missing_timers:
             _LOGGER.debug("[Enpal API] %s not available (%s), keeping the last value for %.0f s",
-                          key, value.get("status"), self.missing_grace)
+                          key, value.get("status"), grace)
             loop = asyncio.get_running_loop()
             self._missing_timers[key] = loop.call_later(
-                self.missing_grace - (now - since), self._missing_hold_expired, key)
+                grace - (now - since), self._missing_hold_expired, key)
         return True
+
+    def _missing_grace_for(self, sensors: List[Dict[str, Any]]) -> float:
+        """Hold time of a reading: long for state readings without a unit."""
+        if all(not s.get("unit") for s in sensors):
+            return self.state_missing_grace
+        return self.missing_grace
 
     def _end_missing_hold(self, key: str) -> None:
         self._missing_since.pop(key, None)
@@ -753,8 +769,7 @@ class EnpalLocalApiClient(EnpalApiClient):
         self._missing_since.pop(key, None)
         sensors = api_value_to_sensors(value, self._sensors_by_key.get(key))
         if sensors:
-            _LOGGER.debug("[Enpal API] %s still not available after %.0f s",
-                          key, self.missing_grace)
+            _LOGGER.debug("[Enpal API] %s still not available after the hold time", key)
             self._sensors_by_key[key] = sensors
             self._update_calculated_consumption()
             self._sensors_changed()

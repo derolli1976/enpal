@@ -3,12 +3,15 @@
     "step": {
       "user": {
         "title": "Enpal Solar Integration einrichten",
-        "description": "Wähle, wie du deine Enpal Box einrichten möchtest.\n\nHinweis: Die automatische Erkennung durchsucht dein Netzwerk und kann 1–2 Minuten dauern.",
+        "description": "Wähle, wie du deine Enpal Box einrichten möchtest.\n\nHinweis: Die automatische Erkennung durchsucht dein Netzwerk und kann 1 bis 2 Minuten dauern.",
         "data": {
           "setup_mode": "Einrichtungsmethode"
         }
       },
       "discovery": {
+        "title": "Enpal Box suchen"
+      },
+      "discovery_result": {
         "title": "Gefundene Enpal-Geräte",
         "description": "{discovered_count} Gerät(e) in deinem Netzwerk gefunden. Wähle deine Enpal Box aus:",
         "data": {
@@ -17,17 +20,16 @@
       },
       "manual": {
         "title": "Manuelle Einrichtung",
-        "description": "Gib die URL oder IP-Adresse deiner Enpal Box ein.",
+        "description": "Gib die IP-Adresse deiner Enpal Box ein, z. B. 192.168.1.50. Du findest sie in deinem Router.",
         "data": {
-          "url": "URL / IP-Adresse der Enpal Box"
+          "url": "IP-Adresse der Enpal Box"
         }
       },
       "configure": {
         "title": "Enpal Integration konfigurieren",
-        "description": "Einstellungen für Gerät konfigurieren: {url}\n\n{firmware_warning}",
+        "description": "Enpal Box unter {url}\n\n{firmware_warning}",
         "data": {
           "interval": "Abfrageintervall (in Sekunden) - Weniger als 60 Sekunden wird nicht empfohlen!",
-          "use_wallbox": "Wallbox-Steuerung aktivieren (braucht Firmware 8.50 oder neuer oder die Enpal API)",
           "influx_token": "InfluxDB-Zugriffstoken (nur für Datenquelle InfluxDB, auf Anfrage von Enpal erhältlich)",
           "influx_org": "InfluxDB-Organisation (Standard: enpal)",
           "influx_bucket": "InfluxDB-Bucket (Standard: solar)",
@@ -68,12 +70,12 @@
       }
     },
     "progress": {
-      "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten)."
+      "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten).",
+      "discovery": "Suche die Enpal Box in deinem Netzwerk. Das dauert bis zu 2 Minuten."
     },
     "error": {
-      "invalid_format": "Ungültige URL - sie muss mit http:// beginnen und eine gültige IP-Adresse oder Host enthalten.",
-      "unreachable": "Die URL konnte nicht erreicht werden - bitte Verbindung und Adresse prüfen.",
-      "wallbox_firmware_too_old": "Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer oder die Enpal API. Die Firmware dieser Box ist älter.",
+      "invalid_format": "Ungültige Adresse. Gib die IP-Adresse der Enpal Box ein (z. B. 192.168.1.50) oder eine URL, die mit http:// beginnt.",
+      "unreachable": "Die Enpal Box ist unter dieser Adresse nicht erreichbar. Prüfe die IP-Adresse und ob Home Assistant und Box im selben Netz sind.",
       "no_devices_found": "Keine Enpal Box in deinem Netzwerk gefunden. Nutze bitte die manuelle Einrichtung.",
       "influx_token_required": "Für die Datenquelle InfluxDB wird ein Zugriffstoken benötigt. Öffne ein Ticket über den Enpal Chatbot in der Enpal App und frage Token und Organisation an. Danach erscheinen die Eingabefelder unten im Formular.",
       "influx_unreachable": "Die InfluxDB der Box ist nicht erreichbar oder Token/Organisation/Bucket sind falsch. Prüfe die Werte und dass die Box eingeschaltet ist.",
@@ -100,9 +102,8 @@
         "title": "Optionen anpassen",
         "description": "Hier kannst du zusätzliche Einstellungen vornehmen\n\n{firmware_warning}",
         "data": {
-          "url": "URL / IP-Adresse der Enpal Box",
+          "url": "IP-Adresse der Enpal Box",
           "interval": "Abfrageintervall (in Sekunden) - Weniger als 60 Sekunden wird nicht empfohlen!",
-          "use_wallbox": "Wallbox-Steuerung aktivieren (braucht Firmware 8.50 oder neuer oder die Enpal API)",
           "wallbox_mode_source": "Wallbox-Lademodus-Sensor (Firmware 8.50+) - auf Automatisch lassen, außer der falsche Sensor wird verwendet",
           "wallbox_status_source": "Wallbox-Status-Sensor (Firmware 8.50+) - auf Automatisch lassen, außer der falsche Sensor wird verwendet",
           "influx_token": "InfluxDB-Zugriffstoken (nur für Datenquelle InfluxDB, auf Anfrage von Enpal erhältlich)",
@@ -110,6 +111,9 @@
           "influx_bucket": "InfluxDB-Bucket (Standard: solar)",
           "api_psk_action": "Schlüssel der Enpal API (nur für die Datenquelle Enpal API)",
           "data_source": "Datenquelle"
+        },
+        "data_description": {
+          "influx_token": "Leer lassen, um den gespeicherten Token zu behalten. Der Token wird nicht angezeigt."
         }
       },
       "api_psk": {
@@ -152,9 +156,8 @@
       "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten)."
     },
     "error": {
-      "invalid_format": "Ungültige URL - sie muss mit http:// beginnen und eine gültige IP-Adresse oder Host enthalten.",
-      "unreachable": "Die URL konnte nicht erreicht werden - bitte Verbindung und Adresse prüfen.",
-      "wallbox_firmware_too_old": "Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer oder die Enpal API. Die Firmware dieser Box ist älter.",
+      "invalid_format": "Ungültige Adresse. Gib die IP-Adresse der Enpal Box ein (z. B. 192.168.1.50) oder eine URL, die mit http:// beginnt.",
+      "unreachable": "Die Enpal Box ist unter dieser Adresse nicht erreichbar. Prüfe die IP-Adresse und ob Home Assistant und Box im selben Netz sind.",
       "influx_token_required": "Für die Datenquelle InfluxDB wird ein Zugriffstoken benötigt. Öffne ein Ticket über den Enpal Chatbot in der Enpal App und frage Token und Organisation an.",
       "influx_unreachable": "Die InfluxDB der Box ist nicht erreichbar oder Token/Organisation/Bucket sind falsch. Prüfe die Werte und dass die Box eingeschaltet ist.",
       "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist nicht offen. Ist die Box gerade erst hochgefahren, kurz warten und erneut bestätigen. Sonst die Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",
@@ -254,7 +257,7 @@
         "step": {
           "select": {
             "title": "Wallbox-Status-Sensor auswählen",
-            "description": "Die Wallbox-Steuerung ist aktiv, aber es wurde automatisch kein passender Status-Sensor gefunden. Das kommt bei manchen Firmware-Versionen vor, die einen anderen Sensornamen verwenden. Wähle den Sensor aus, der den Wallbox-Status zeigt (z. B. Available/Charging).",
+            "description": "Die Box meldet eine Wallbox, aber es wurde automatisch kein passender Status-Sensor gefunden. Das kommt bei manchen Firmware-Versionen vor, die einen anderen Sensornamen verwenden. Wähle den Sensor aus, der den Wallbox-Status zeigt (z. B. Available/Charging).",
             "data": {
               "wallbox_status_source": "Wallbox-Status-Sensor"
             }
@@ -339,12 +342,12 @@
     "setup_mode": {
       "options": {
         "discover": "Enpal Boxen im Netzwerk automatisch suchen",
-        "manual": "Manuelle Einrichtung (URL eingeben)"
+        "manual": "Manuelle Einrichtung (IP-Adresse eingeben)"
       }
     },
     "discovered_device": {
       "options": {
-        "manual": "URL manuell eingeben"
+        "manual": "IP-Adresse manuell eingeben"
       }
     },
     "data_source": {

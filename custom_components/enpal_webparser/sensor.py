@@ -26,6 +26,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -45,6 +46,8 @@ from .wallbox_api import (
     WALLBOX_MODE_UNIQUE_ID,
     WALLBOX_STATUS_UNIQUE_ID,
     wallbox_default_entity_id,
+    wallbox_present,
+    wallbox_signal,
 )
 
 from .utils import make_id
@@ -110,6 +113,92 @@ def _manage_wallbox_status_issue(hass, entry, data, status_source, data_source=N
         ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
+def _wallbox_sensor_entities(hass: HomeAssistant, entry: EnpalConfigEntry,
+                             data_source: str, interval: int) -> list:
+    """Mode and status sensors of the wallbox; signals the wallbox platforms.
+
+    Called once, when the box first delivers wallbox values.
+    """
+    runtime = entry.runtime_data
+    coordinator = runtime.coordinator
+    entities: list = []
+    _LOGGER.info("[Enpal] Wallbox found, setting up the wallbox entities")
+
+    # Firmware 8.50+: charge mode and connection state are part of the data
+    # of the box (group "Wallbox"). Prefer those values from the main
+    # coordinator and only fall back to polling the wallbox client (the
+    # /wallbox page or the Enpal API) when the box does not expose them.
+    mode_source = _find_wallbox_source(
+        coordinator.data,
+        entry.options.get("wallbox_mode_source"),
+        WALLBOX_MODE_SOURCE_CANDIDATES,
+    )
+    status_source = _find_wallbox_source(
+        coordinator.data,
+        entry.options.get("wallbox_status_source"),
+        WALLBOX_STATUS_SOURCE_CANDIDATES,
+    )
+
+    _manage_wallbox_status_issue(hass, entry, coordinator.data, status_source, data_source)
+
+    wallbox_api_client = runtime.wallbox_client
+    if mode_source or status_source:
+        _LOGGER.info(
+            "[Enpal] Wallbox mode and status from the %s data (mode=%s, status=%s)",
+            data_source,
+            mode_source,
+            status_source,
+        )
+        if mode_source:
+            entities.append(WallboxNativeModeSensor(coordinator, mode_source))
+        if status_source:
+            entities.append(WallboxNativeStatusSensor(coordinator, status_source))
+    elif wallbox_api_client is None:
+        _LOGGER.info("[Enpal] No wallbox status in the data and no wallbox control")
+    else:
+        _LOGGER.info(
+            "[Enpal] Native wallbox status not found, polling the wallbox client"
+        )
+        wallbox_last_known = LastKnownData(
+            "Wallbox status", interval * MAX_STALE_INTERVALS
+        )
+
+        async def async_wallbox_update():
+            try:
+                data = await wallbox_api_client.get_status()
+                if data is None:
+                    raise UpdateFailed("Wallbox API returned no data")
+            except Exception as err:
+                return wallbox_last_known.fallback(err)
+            _LOGGER.debug("[Enpal] Wallbox status data: %s", data)
+            return wallbox_last_known.store(data)
+
+        wallbox_coordinator = DataUpdateCoordinator(
+            hass,
+            logger=_LOGGER,
+            config_entry=entry,
+            name="Wallbox Status",
+            update_method=async_wallbox_update,
+            update_interval=timedelta(seconds=interval),
+        )
+
+        runtime.wallbox_coordinator = wallbox_coordinator
+        # Tied to the entry: cancelled when it is unloaded meanwhile.
+        entry.async_create_background_task(
+            hass, wallbox_coordinator.async_refresh(), "enpal_wallbox_status_refresh"
+        )
+
+        entities.extend([
+            WallboxModeSensor(wallbox_coordinator),
+            WallboxStatusSensor(wallbox_coordinator),
+        ])
+
+    # The wallbox controls (button, switch, select) follow.
+    runtime.wallbox_ready = True
+    async_dispatcher_send(hass, wallbox_signal(entry.entry_id))
+    return entities
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_add_entities: AddEntitiesCallback):
     # Prepared/validated by __init__ before any platform is registered.
     runtime = entry.runtime_data
@@ -123,8 +212,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_
         for sensor in coordinator.data:
             _LOGGER.debug("[Enpal]   Name: %s -> UID: %s", sensor["name"], make_id(sensor["name"]))
 
-    use_wallbox = entry.options.get("use_wallbox", False)
-
     # Track which sensor unique_ids we have already created so we can add new
     # ones dynamically when they appear in later coordinator updates.  Some
     # Enpal sensors (e.g. Energy.Consumption.Total.Lifetime) appear and
@@ -136,7 +223,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_
     for sensor_dict in coordinator.data:
         _LOGGER.debug("[Enpal] Adding sensor entity: %s", sensor_dict["name"])
         created_uids.add(make_id(sensor_dict.get("name", "")))
-        entities.append(build_sensor_entity(sensor_dict, coordinator, use_wallbox=use_wallbox))
+        entities.append(build_sensor_entity(sensor_dict, coordinator))
 
 
     # The DC power source is selected inside the entity and re-tried on every
@@ -151,79 +238,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_
     # Follows the total directly, independent of its (renamable) entity id.
     entities.append(DailyResetFromEntitySensor(hass, total_energy))
 
-    if entry.options.get("use_wallbox", False):
-        _LOGGER.info("[Enpal] Wallbox control enabled, setting up sensors")
-
-        # Firmware 8.50+: charge mode and connection state are exposed directly
-        # on /deviceMessages (group "Wallbox"). Prefer those values from the main
-        # coordinator and only fall back to polling the wallbox client (the
-        # /wallbox page or the Enpal API) when the box does not expose them.
-        mode_source = _find_wallbox_source(
-            coordinator.data,
-            entry.options.get("wallbox_mode_source"),
-            WALLBOX_MODE_SOURCE_CANDIDATES,
-        )
-        status_source = _find_wallbox_source(
-            coordinator.data,
-            entry.options.get("wallbox_status_source"),
-            WALLBOX_STATUS_SOURCE_CANDIDATES,
-        )
-
-        _manage_wallbox_status_issue(hass, entry, coordinator.data, status_source, data_source)
-
-        if mode_source or status_source:
-            _LOGGER.info(
-                "[Enpal] Using native wallbox status from /deviceMessages "
-                "(mode=%s, status=%s)",
-                mode_source,
-                status_source,
-            )
-            if mode_source:
-                entities.append(WallboxNativeModeSensor(coordinator, mode_source))
-            if status_source:
-                entities.append(WallboxNativeStatusSensor(coordinator, status_source))
-        else:
-            _LOGGER.info(
-                "[Enpal] Native wallbox status not found, polling the wallbox client"
-            )
-            wallbox_api_client = runtime.wallbox_client
-            if wallbox_api_client is None:
-                _LOGGER.error("[Enpal] No wallbox client available, skipping wallbox sensors")
-            else:
-                wallbox_last_known = LastKnownData(
-                    "Wallbox status", interval * MAX_STALE_INTERVALS
-                )
-
-                async def async_wallbox_update():
-                    try:
-                        data = await wallbox_api_client.get_status()
-                        if data is None:
-                            raise UpdateFailed("Wallbox API returned no data")
-                    except Exception as err:
-                        return wallbox_last_known.fallback(err)
-                    _LOGGER.debug("[Enpal] Wallbox status data: %s", data)
-                    return wallbox_last_known.store(data)
-
-                wallbox_coordinator = DataUpdateCoordinator(
-                    hass,
-                    logger=_LOGGER,
-                    config_entry=entry,
-                    name="Wallbox Status",
-                    update_method=async_wallbox_update,
-                    update_interval=timedelta(seconds=interval),
-                )
-
-                runtime.wallbox_coordinator = wallbox_coordinator
-                # Tied to the entry: cancelled when it is unloaded meanwhile.
-                entry.async_create_background_task(
-                    hass, wallbox_coordinator.async_refresh(), "enpal_wallbox_status_refresh"
-                )
-
-                entities.extend([
-                    WallboxModeSensor(wallbox_coordinator),
-                    WallboxStatusSensor(wallbox_coordinator),
-                ])
-                _LOGGER.debug("[Enpal] Wallbox-Sensoren hinzugefügt")
+    if wallbox_present(coordinator.data):
+        entities.extend(_wallbox_sensor_entities(hass, entry, data_source, interval))
+    else:
+        # Raised again once wallbox values arrive without a status source.
+        ir.async_delete_issue(hass, DOMAIN, _wallbox_status_issue_id(entry))
 
     async_add_entities(entities)
 
@@ -235,6 +254,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_
         coordinator reports a sensor we have not created an entity for yet,
         build and register it on the fly.  Existing entities keep their last
         value when a sensor temporarily disappears (handled in the entity).
+        The wallbox entities follow once wallbox values arrive.
         """
         if not coordinator.data:
             return
@@ -245,9 +265,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_
                 continue
             created_uids.add(uid)
             _LOGGER.info("[Enpal] New sensor appeared, adding entity: %s", sensor_dict["name"])
-            new_entities.append(
-                build_sensor_entity(sensor_dict, coordinator, use_wallbox=use_wallbox)
-            )
+            new_entities.append(build_sensor_entity(sensor_dict, coordinator))
+        if not runtime.wallbox_ready and wallbox_present(coordinator.data):
+            new_entities.extend(_wallbox_sensor_entities(hass, entry, data_source, interval))
         if new_entities:
             async_add_entities(new_entities)
 

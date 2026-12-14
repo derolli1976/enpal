@@ -44,7 +44,6 @@ CONF_PSK = "psk"
 # 404 = no PSK set up) before Home Assistant asks for a new PSK (reauth).
 ENPAL_API_AUTH_FAILURE_THRESHOLD = 3
 
-DEFAULT_USE_WALLBOX = False
 
 # --- Device Class/Unit Mappings ---
 DEFAULT_UNITS = {

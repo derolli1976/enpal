@@ -17,11 +17,13 @@
 # See README.md for setup and usage instructions.
 #
 
+import asyncio
 import logging
 import re
 from typing import Any, cast
 from urllib.parse import urlparse
 
+import aiohttp
 import voluptuous as vol
 
 from homeassistant import config_entries
@@ -31,6 +33,9 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from .api.enpal_api_client import EnpalApiError, host_from_url
@@ -50,7 +55,6 @@ from .const import (
     DATA_SOURCE_ENPAL_API,
     DEFAULT_INTERVAL,
     DEFAULT_URL,
-    DEFAULT_USE_WALLBOX,
     DOMAIN,
     WEBSOCKET_MIN_FIRMWARE,
 )
@@ -89,6 +93,9 @@ def list_selector(options: list, translation_key: str) -> SelectSelector:
         )
     )
 
+# Masked input; the stored token is never sent to the form as its default.
+TOKEN_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
 # Option keys whose values must never reach the log.
 _SECRET_OPTION_KEYS = {"influx_token", CONF_PSK, "api_psk"}
 
@@ -99,13 +106,37 @@ def redact_options(values: dict[str, Any]) -> dict[str, Any]:
 
 def is_valid_enpal_url_format(url: str) -> bool:
     parsed = urlparse(url)
-    valid = parsed.scheme == "http" and bool(parsed.netloc)
+    valid = (
+        parsed.scheme == "http"
+        and bool(parsed.hostname)
+        and not any(c.isspace() for c in parsed.netloc)
+    )
     _LOGGER.debug("[Enpal] URL format valid: %s -> %s", url, valid)
     return valid
 
 
+def display_address(url: str) -> str:
+    """What the forms show for a stored URL: the plain address of the box.
+
+    "http://192.168.2.70/deviceMessages" -> "192.168.2.70" (sanitize_url
+    builds the URL again). Any other URL is shown as it is.
+    """
+    try:
+        host = host_from_url(url)
+    except ValueError:
+        return url
+    return host if url == f"http://{host}/deviceMessages" else url
+
+
 def sanitize_url(raw_url: str) -> tuple[str, str | None]:
+    """URL of the deviceMessages page from what the user typed.
+
+    A bare IP address or host name ("192.168.2.70") gets "http://" in front;
+    the form asks for "URL / IP address".
+    """
     url = raw_url.strip()
+    if url and "://" not in url:
+        url = "http://" + url
     if not url.endswith("/deviceMessages"):
         url = url.rstrip("/") + "/deviceMessages"
         _LOGGER.debug("[Enpal] URL adjusted to: %s", url)
@@ -115,9 +146,16 @@ def sanitize_url(raw_url: str) -> tuple[str, str | None]:
     return url, None
 
 
+# Seconds to open a connection. A box that is not there fails fast, a
+# slow page of a box that answers still gets the full timeout.
+CONNECT_TIMEOUT = 5
+
+
 async def _fetch_html(session, url: str, timeout: int = 30) -> str | None:
     try:
-        async with session.get(url, timeout=timeout) as response:
+        async with session.get(
+            url, timeout=aiohttp.ClientTimeout(total=timeout, connect=CONNECT_TIMEOUT)
+        ) as response:
             if response.status != 200:
                 _LOGGER.debug("[Enpal] %s answered HTTP %s", url, response.status)
                 return None
@@ -134,19 +172,30 @@ async def detect_box_interfaces(hass, url: str) -> tuple[bool, bool]:
     deviceMessages page as fallback for older firmware. The Enpal API is only
     probed when there is no web interface.
     """
-    session = async_get_clientsession(hass)
-    base = box_base_url(url)
-    for page in (f"{base}/", f"{base}/deviceMessages"):
-        if is_enpal_web_page(await _fetch_html(session, page)):
-            _LOGGER.info("[Enpal] Enpal Box web interface found at %s", page)
-            return True, False
-
     from .api.enpal_api_client import psk_status
 
-    try:
-        await psk_status(session, host_from_url(url), timeout=10)
-    except (EnpalApiError, ValueError) as err:
-        _LOGGER.debug("[Enpal] Enpal API status endpoint not available: %s", err)
+    session = async_get_clientsession(hass)
+    base = box_base_url(url)
+    pages = (f"{base}/", f"{base}/deviceMessages")
+
+    async def _api_answers() -> bool:
+        try:
+            await psk_status(session, host_from_url(url), timeout=10)
+        except (EnpalApiError, ValueError) as err:
+            _LOGGER.debug("[Enpal] Enpal API status endpoint not available: %s", err)
+            return False
+        return True
+
+    # All probes at once: one after the other an unreachable address took
+    # about a minute until the dialog showed the error.
+    *htmls, api = await asyncio.gather(
+        *(_fetch_html(session, page) for page in pages), _api_answers()
+    )
+    for page, html in zip(pages, htmls):
+        if is_enpal_web_page(html):
+            _LOGGER.info("[Enpal] Enpal Box web interface found at %s", page)
+            return True, False
+    if not api:
         return False, False
     _LOGGER.info("[Enpal] No deviceMessages page, but the Enpal API answers at %s", url)
     return False, True
@@ -201,15 +250,13 @@ def get_configure_step_schema(config: dict[str, Any]) -> vol.Schema:
     """
     schema: dict[Any, Any] = {
         vol.Required("interval", default=cast(Any, config["interval"])): int,
-        vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
         vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
             DATA_SOURCES, "data_source"
         ),
     }
     if config.get("data_source") == "influxdb" or config.get("influx_token"):
-        schema[vol.Optional(
-            "influx_token", default=cast(Any, config.get("influx_token", ""))
-        )] = str
+        # Empty keeps the stored token (process_user_input).
+        schema[vol.Optional("influx_token")] = TOKEN_SELECTOR
         schema[vol.Optional(
             "influx_org", default=cast(Any, config.get("influx_org", "enpal"))
         )] = str
@@ -283,7 +330,6 @@ def get_default_config(options: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "url": src.get("url", DEFAULT_URL),
         "interval": src.get("interval", DEFAULT_INTERVAL),
-        "use_wallbox": src.get("use_wallbox", DEFAULT_USE_WALLBOX),
         "data_source": src.get("data_source", "auto"),  # auto, websocket, html, influxdb
         "wallbox_mode_source": src.get("wallbox_mode_source", "auto"),
         "wallbox_status_source": src.get("wallbox_status_source", "auto"),
@@ -429,9 +475,8 @@ def get_form_schema(
     offer_psk_actions: bool = False,
 ) -> vol.Schema:
     schema: dict[Any, Any] = {
-        vol.Required("url", default=cast(Any, config["url"])): str,
+        vol.Required("url", default=cast(Any, display_address(config["url"]))): str,
         vol.Required("interval", default=cast(Any, config["interval"])): int,
-        vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
         vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
             DATA_SOURCES, "data_source"
         ),
@@ -441,9 +486,8 @@ def get_form_schema(
     # (or already configured). Token and organisation are provided by Enpal on
     # request; the bucket is "solar" on all known boxes.
     if config.get("data_source") == "influxdb" or config.get("influx_token"):
-        schema[vol.Optional(
-            "influx_token", default=cast(Any, config.get("influx_token", ""))
-        )] = str
+        # Empty keeps the stored token (process_user_input).
+        schema[vol.Optional("influx_token")] = TOKEN_SELECTOR
         schema[vol.Optional(
             "influx_org", default=cast(Any, config.get("influx_org", "enpal"))
         )] = str
@@ -452,9 +496,9 @@ def get_form_schema(
         )] = str
 
     # Firmware 8.50+: let the user pick which raw Wallbox sensor provides the
-    # charge mode / connection state. Only offered when wallbox is enabled and
-    # we could read live sensors from the box.
-    if config.get("use_wallbox") and wallbox_sources:
+    # charge mode / connection state. Only offered when the box reports
+    # wallbox sensors or a source was picked before (more than "auto").
+    if wallbox_sources and len(wallbox_sources) > 1:
         schema[vol.Optional(
             "wallbox_mode_source",
             default=cast(Any, config.get("wallbox_mode_source", "auto")),
@@ -488,6 +532,9 @@ async def process_user_input(
     """
     stored = stored or {}
     errors: dict[str, str] = {}
+    if not (user_input.get("influx_token") or "").strip() and stored.get("influx_token"):
+        # The form never shows the stored token: an empty field keeps it.
+        user_input = {**user_input, "influx_token": stored["influx_token"]}
     url_input = user_input["url"]
     url_checked, error = sanitize_url(url_input)
 
@@ -519,12 +566,6 @@ async def process_user_input(
             errors["data_source"] = error
             return None, errors
 
-    # Without the Enpal API the wallbox is controlled on its page of the box.
-    if user_input.get("use_wallbox", False) and data_source != DATA_SOURCE_ENPAL_API:
-        if not wallbox_firmware_ok(await get_firmware_version(hass, url_checked)):
-            errors["use_wallbox"] = "wallbox_firmware_too_old"
-            return None, errors
-
     return {
         **build_entry_options(url_checked, user_input, data_source),
         # Only the options form offers the wallbox sources.
@@ -541,7 +582,6 @@ def build_entry_options(url: str, user_input: dict[str, Any], data_source: str) 
     return {
         "url": url,
         "interval": user_input["interval"],
-        "use_wallbox": user_input.get("use_wallbox", False),
         "data_source": data_source,
         "influx_token": user_input.get("influx_token", ""),
         "influx_org": user_input.get("influx_org", "enpal"),
@@ -551,16 +591,15 @@ def build_entry_options(url: str, user_input: dict[str, Any], data_source: str) 
 
 class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
-    # 1.2: without the options groups, excluded_groups and timeout
-    # (see async_migrate_entry).
-    MINOR_VERSION = 2
+    # 1.2: without the options groups, excluded_groups and timeout;
+    # 1.3: without use_wallbox (see async_migrate_entry).
+    MINOR_VERSION = 3
 
     def __init__(self):
         """Initialize the config flow."""
         super().__init__()
         self._discovered_devices = []
-        self._discovery_running = False
-        self._discovery_done = False
+        self._discovery_task: asyncio.Task | None = None
         self._pending_options: dict[str, Any] | None = None
         self._reload_on_remove: str | None = None
 
@@ -646,6 +685,8 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         if self._reload_on_remove:
             self.hass.config_entries.async_schedule_reload(self._reload_on_remove)
             self._reload_on_remove = None
+        if self._discovery_task is not None and not self._discovery_task.done():
+            self._discovery_task.cancel()
 
     async def async_step_user(self, user_input=None):
         """Handle the initial step - choose between manual and auto-discovery."""
@@ -667,27 +708,42 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         )
 
     async def async_step_discovery(self, user_input=None):
-        """Handle the discovery step."""
-        _LOGGER.info("[Enpal] Starting discovery step")
-        
-        # Scan once per flow; submitting the result must not start it again
-        # (an empty result used to re-run the full scan on every submit).
-        if not self._discovery_done and not self._discovery_running:
-            # First time - show progress and start discovery
-            self._discovery_running = True
-            
-            # Try quick discovery first
-            _LOGGER.info("[Enpal] Starting quick discovery")
-            self._discovered_devices = await quick_discover_enpal_devices(self.hass)
-            
-            # If quick discovery found nothing, try full scan
-            if not self._discovered_devices:
-                _LOGGER.info("[Enpal] Quick discovery found nothing, starting full scan")
-                self._discovered_devices = await discover_enpal_devices(self.hass)
-            
-            self._discovery_running = False
-            self._discovery_done = True
-        
+        """Search the network with a progress view.
+
+        The scan takes up to a minute or two on a /23 network. It runs as a
+        progress task: inside the request of the dialog it outlived proxies
+        and the frontend, which cancelled it without any message. Home
+        Assistant calls this step again once the task is done.
+        """
+        task = self._discovery_task
+        if task is None:
+            _LOGGER.info("[Enpal] Starting discovery step")
+            task = self._discovery_task = self.hass.async_create_task(self._async_discover())
+        if not task.done():
+            return self.async_show_progress(
+                step_id="discovery",
+                progress_action="discovery",
+                progress_task=task,
+            )
+        try:
+            self._discovered_devices = task.result()
+        except Exception:  # noqa: BLE001 - the user can still enter the address
+            _LOGGER.exception("[Enpal] Discovery failed")
+            self._discovered_devices = []
+        return self.async_show_progress_done(next_step_id="discovery_result")
+
+    async def _async_discover(self) -> list[str]:
+        """Quick scan of common addresses, then the full scan."""
+        _LOGGER.info("[Enpal] Starting quick discovery")
+        found = await quick_discover_enpal_devices(self.hass)
+        if not found:
+            _LOGGER.info("[Enpal] Quick discovery found nothing, starting full scan")
+            # Only one Enpal Box per Home Assistant: stop at the first one.
+            found = await discover_enpal_devices(self.hass, stop_after_first=True)
+        return found
+
+    async def async_step_discovery_result(self, user_input=None):
+        """Pick the found box or go on with manual entry."""
         if user_input is not None:
             selected_url = user_input.get("discovered_device")
             
@@ -704,7 +760,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             _LOGGER.warning("[Enpal] No Enpal devices discovered")
             
             return self.async_show_form(
-                step_id="discovery",
+                step_id="discovery_result",
                 data_schema=vol.Schema({
                     vol.Required("discovered_device"): list_selector(
                         [MANUAL_CHOICE], "discovered_device"
@@ -721,7 +777,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         device_options.append({"value": MANUAL_CHOICE, "label": MANUAL_CHOICE})
 
         return self.async_show_form(
-            step_id="discovery",
+            step_id="discovery_result",
             data_schema=vol.Schema({
                 vol.Required("discovered_device"): list_selector(
                     device_options, "discovered_device"
@@ -742,7 +798,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         return self.async_show_form(
             step_id="manual",
             data_schema=vol.Schema({
-                vol.Required("url", default=DEFAULT_URL): str,
+                vol.Required("url"): str,
             }),
         )
 
@@ -777,7 +833,6 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         config = {
             "url": getattr(self, "_url", DEFAULT_URL),
             "interval": DEFAULT_INTERVAL,
-            "use_wallbox": DEFAULT_USE_WALLBOX,
             # "auto" tries the Enpal API first; preselect the API itself when
             # it is the only interface the box offers.
             "data_source": DATA_SOURCE_ENPAL_API if getattr(self, "_api_only", False) else "auto",
@@ -822,10 +877,6 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
                 self._api_host = host_from_url(self._url)
                 return await self.async_step_api_psk()
 
-            # Without the Enpal API the wallbox is controlled on its page of the box.
-            if user_input.get("use_wallbox", False) and not wallbox_firmware_ok(firmware_version):
-                errors["use_wallbox"] = "wallbox_firmware_too_old"
-            
             if not errors:
                 
                 # Set unique_id based on URL to prevent duplicate entries
@@ -844,7 +895,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
                 data_schema=get_configure_step_schema(config),
                 errors=errors,
                 description_placeholders={
-                    "url": self._url,
+                    "url": display_address(self._url),
                     "firmware_warning": firmware_warning,
                 },
             )
@@ -853,7 +904,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             step_id="configure",
             data_schema=get_configure_step_schema(config),
             description_placeholders={
-                "url": self._url,
+                "url": display_address(self._url),
                 "firmware_warning": firmware_warning,
             },
         )
@@ -877,20 +928,24 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWi
         # Store at once: after an enrolment or renewal the old key is invalid,
         # the key must not get lost if the dialog is closed now.
         entry = self.config_entry
+        # Key and pending options in one update and one reload: a closed
+        # dialog never ends the flow, so the client must stop using the old
+        # key now. The flow then ends with the same options, and Home
+        # Assistant does not reload a second time (it reloads only when the
+        # options change).
+        options = self._pending_options or dict(entry.options)
         if self.hass.config_entries.async_update_entry(
-            entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
+            entry, data=entry_data_with_psk(dict(entry.data), psk_hex), options=options
         ):
-            # Home Assistant reloads only for changed options, and a closed
-            # dialog never ends the flow: reload now, so the running client
-            # stops using the old key.
             self.hass.config_entries.async_schedule_reload(entry.entry_id)
         if new_key:
             self._api_shown_psk = psk_hex
             return await self.async_step_api_psk_show()
-        return self.async_create_entry(title="", data=self._pending_options)
+        return self.async_create_entry(title="", data=options)
 
     async def _async_api_psk_shown(self):
-        return self.async_create_entry(title="", data=self._pending_options)
+        return self.async_create_entry(
+            title="", data=self._pending_options or dict(self.config_entry.options))
 
     async def _async_api_psk_fallback(self):
         """Keep going without the Enpal API; the repairs issue offers it later."""
@@ -949,12 +1004,11 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWi
                 return self.async_create_entry(title="", data=result)
             config.update(user_input)
 
-        # Offer wallbox source selection (firmware 8.50+) when wallbox is enabled.
-        wallbox_sources = None
-        if config.get("use_wallbox"):
-            wallbox_sources = await get_wallbox_source_options(
-                self.hass, config["url"], self.config_entry.entry_id
-            )
+        # Wallbox source selection (firmware 8.50+), shown when the box
+        # reports wallbox sensors.
+        wallbox_sources = await get_wallbox_source_options(
+            self.hass, config["url"], self.config_entry.entry_id
+        )
 
         # Detect firmware to warn before enabling WebSocket mode on old boxes.
         firmware_version = await get_firmware_version(self.hass, config["url"])

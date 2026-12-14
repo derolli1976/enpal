@@ -8,7 +8,7 @@ This is a Home Assistant custom integration that reads data from local Enpal sol
 **Data-source modes** (chosen in the config flow, stored as `data_source` = `auto` / `enpal_api` / `websocket` / `influxdb` / `html`; `auto` tries the Enpal API first, then WebSocket, then HTML):
 - **Enpal API mode (official, 3.4.0+)**: Enpal's official local interface, developed in coordination with Enpal. The UI keeps the label "(offiziell, Beta)" on purpose. Noise-encrypted WebSocket session with a PSK (`noiseprotocol==0.3.1`) and a push value stream. Key pieces:
   - `api/enpal_api_client.py` (`EnpalLocalApiClient`) and `api/enpal_api_session.py`: `RateLimiter` for the box limit of 4 messages/s; max 8 sessions incl. one-shot requests → `SessionLimitReached`; explicit PSK rejection → `PskAuthFailed`/reauth; `HandshakeDropped` heuristic only for first-draft firmware; plain-HTTP PSK status endpoint via `psk_status`/`enrol`
-  - `api/enpal_api_mapping.py`: API values → the same entity ids, units and device classes as WebSocket mode on firmware 8.51 (battery lifetime counters and EEBUS as on 8.53: `OFFICIAL_KEY_GROUPS` in `const.py`, used by the Enpal API and InfluxDB only; the WebSocket client keeps `SENSOR_KEY_GROUPS`, its 8.51/8.52 rows carry no card). Missing or unsupported values become `unavailable`, never 0. The client holds a briefly missing value for `MISSING_GRACE` (60 s) and calculates `Energy.Consumption.Total.Lifetime` from the production/grid/battery lifetime counters when the box reports it unsupported, never letting it go down; once reported unsupported, occasional `available` box values are ignored (they froze on 8.53)
+  - `api/enpal_api_mapping.py`: API values → the same entity ids, units and device classes as WebSocket mode on firmware 8.51 (battery lifetime counters and EEBUS as on 8.53: `OFFICIAL_KEY_GROUPS` in `const.py`, used by the Enpal API and InfluxDB only; the WebSocket client keeps `SENSOR_KEY_GROUPS`, its 8.51/8.52 rows carry no card). Missing or unsupported values become `unavailable`, never 0. The client holds a missing value for `MISSING_GRACE` (120 s), state readings without a unit for `STATE_MISSING_GRACE` (120 min; the box reads some only every ~500 s and reports them missing for up to 70 min) and calculates `Energy.Consumption.Total.Lifetime` from the production/grid/battery lifetime counters when the box reports it unsupported, never letting it go down; once reported unsupported, occasional `available` box values are ignored (they froze on 8.53)
   - `enpal_api_flow.py`: PSK steps shared by config, options and reauth flow (enrol after power-cycling the box within the setup window, or manual key; the key is shown once and never logged; "continue without Enpal API" fallback after auto-detect)
   - `enpal_api_offer.py`: repairs issues `enpal_api_available_<entry>` on other data sources and `legacy_wallbox_addon_<entry>` while the old add-on still answers; checked at setup and every 6 h
   - `enpal_api_keys.py`: logs added/removed value keys between starts
@@ -34,11 +34,11 @@ This is a Home Assistant custom integration that reads data from local Enpal sol
 - **`sensor.py`**: Sensor platform: entities from the coordinator data (added dynamically), wallbox status sensors, the calculated DC total/daily energy sensors
 - **`coordinator.py`**: `create_data_client` (client per data source; the Enpal API client is started in `__init__.py`), `async_prepare_coordinator` (coordinator with the bounded fallback, push handling, first refresh) and the HTML-mode repairs issue
 - **`api/enpal_api_session.py`**: session layer of the Enpal API (errors, PSK status/enrolment endpoints, rate limiter, Noise channel, handshake); `api/enpal_api_client.py` keeps the client and re-exports these names
-- **Config entry version 1.2**: `async_migrate_entry` in `__init__.py` brings 1.1 entries there once (drops `groups`, `excluded_groups`, `timeout`; old `data_source`/`use_wallbox_addon` defaults)
-- **`config_flow.py`**: Multi-step UI configuration with auto-discovery and manual setup options, URL validation, data source selection, wallbox toggle
+- **Config entry version 1.3**: `async_migrate_entry` in `__init__.py` brings older entries there once (drops `groups`, `excluded_groups`, `timeout`, `use_wallbox`, `use_wallbox_addon`; old `data_source` default)
+- **`config_flow.py`**: Multi-step UI configuration with auto-discovery and manual setup options, URL validation (a bare IP gets `http://`), data source selection
 - **`discovery.py`**: Network scanning utilities for auto-discovering Enpal boxes on local subnets (subnets from Home Assistant's `network.async_get_adapters`)
 - **`runtime.py`**: `EnpalRuntimeData` in `entry.runtime_data` (clients, coordinators, main device id). Read it with `entry_runtime(entry)` outside setup/unload; Home Assistant removes it on unload. The integration keeps nothing in `hass.data`
-- **`repairs.py`**: HA repair flow. Surfaces a fixable issue when wallbox control is enabled but no wallbox status source could be auto-detected; the flow lets the user pick the raw sensor and writes it to the `wallbox_status_source` option (see below)
+- **`repairs.py`**: HA repair flow. Surfaces a fixable issue when the box reports a wallbox but no wallbox status source could be auto-detected; the flow lets the user pick the raw sensor and writes it to the `wallbox_status_source` option (see below)
 - **`wallbox_api.py`**: Centralized API client for all wallbox communication. `WallboxApiClient` clicks the buttons of the Blazor `/wallbox` page and raises `HomeAssistantError` when the page is unreachable or a click fails; `EnpalApiWallboxClient` controls the wallbox over the Enpal API
 - **`api/websocket_client.py`**: Blazor SignalR client. Connect/handshake, ping loop, message read loop. Handles `JS.RenderBatch` pushes incrementally (see below) and exposes `_scrape_and_parse()` as the full-scrape baseline source
 - **`api/render_batch.py`**: Decodes the Blazor RenderBatch binary payload (`parse_render_batch_strings`, `extract_changed_rows`, `is_patchable_value`). Pure functions, defensive: returns `[]` on malformed/empty frames
@@ -137,9 +137,9 @@ _LOGGER.info("[Enpal] Your message: %s", variable)  # Always prefix with [Enpal]
 - Wallbox has a separate coordinator that polls the wallbox client (`/wallbox` page or Enpal API); it only runs when `/deviceMessages` does not carry the wallbox mode/status
 
 ### Platform Loading
-- Base platforms: Always `["sensor"]`
-- Optional platforms: `["button", "switch", "select"]` when wallbox control is enabled (needs firmware 8.50+ or the Enpal API; the config flow rejects it on older firmware)
-- Dynamic loading in `__init__.py`: `async_forward_entry_setups(entry, platforms)`
+- Always `["sensor", "button", "switch", "select"]`; there is no wallbox option (removed in 4.0.0, config entry 1.3)
+- The wallbox entities appear once the box delivers values of the Wallbox group (`wallbox_present`): the sensor platform adds the mode/status sensors, sets `runtime.wallbox_ready` and sends `wallbox_signal(entry_id)`; button, switch and select wait for it with `async_on_wallbox`. On 8.51 the wallbox rows arrive by push after the setup, so this happens in the coordinator listener too
+- Control needs the Enpal API or the `/wallbox` page (firmware 8.50+; WebSocket mode implies it, HTML and InfluxDB ask the box). Without it `runtime.wallbox_client` stays `None` and no controls are created
 
 ## Integration Points
 
@@ -150,9 +150,9 @@ _LOGGER.info("[Enpal] Your message: %s", variable)  # Always prefix with [Enpal]
 ### Home Assistant Integration
 - **Config Flow**: Multi-step UI-only configuration (no YAML)
   - Step 1: Choose between auto-discovery and manual setup
-  - Step 2 (discovery): Scan local network subnets for Enpal boxes, present found devices
+  - Step 2 (discovery): Scan local network subnets for Enpal boxes as a progress task (`async_show_progress`; the full scan stops at the first box), then `discovery_result` presents found devices
   - Step 2 (manual): Enter URL manually
-  - Step 3: Configure interval, data source, and wallbox
+  - Step 3: Configure interval and data source
 - **Network Discovery**: Takes the 192.168.x.x networks of Home Assistant's network adapters, scans the hosts for the box (start page, `/deviceMessages`, PSK status endpoint), max 1024 hosts safety limit
 - **Restore State**: `DailyResetFromEntitySensor` uses `RestoreEntity` to persist daily energy totals across HA restarts
 - **Devices instead of group selection**: Inverter, battery, wallbox, heat pump and power sensor are sub-devices of the Enpal Box (`devices.py`). Users disable values they do not need per device or entity in HA; the integration has no group selection (removed in 3.4.0b6, the old `groups`/`excluded_groups` options are ignored)

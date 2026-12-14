@@ -140,7 +140,12 @@ async def check_enpal_device(hass: HomeAssistant, ip: str, timeout: int = 2) -> 
     return None
 
 
-async def discover_enpal_devices(hass: HomeAssistant, progress_callback=None, max_hosts: int = 1024) -> List[str]:
+async def discover_enpal_devices(
+    hass: HomeAssistant,
+    progress_callback=None,
+    max_hosts: int = 1024,
+    stop_after_first: bool = False,
+) -> List[str]:
     """Discover Enpal devices on the local network.
     
     Scans all IP addresses in local subnets for Enpal devices.
@@ -149,6 +154,7 @@ async def discover_enpal_devices(hass: HomeAssistant, progress_callback=None, ma
         hass: Home Assistant instance
         progress_callback: Optional callback function(current, total) for progress updates
         max_hosts: Maximum number of hosts to scan (safety limit to prevent scanning huge networks)
+        stop_after_first: Stop after the batch that found a device
         
     Returns:
         List of discovered Enpal device URLs
@@ -226,6 +232,10 @@ async def discover_enpal_devices(hass: HomeAssistant, progress_callback=None, ma
             progress_callback(completed, total_ips)
         
         _LOGGER.debug("[Enpal] Discovery progress: %d/%d", completed, total_ips)
+
+        if stop_after_first and discovered_urls:
+            _LOGGER.info("[Enpal] Stopping the scan after the first device")
+            break
     
     _LOGGER.info("[Enpal] Discovery complete. Found %d device(s)", len(discovered_urls))
     return discovered_urls
