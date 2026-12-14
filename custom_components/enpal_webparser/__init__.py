@@ -230,8 +230,25 @@ async def async_unload_entry(hass: HomeAssistant, entry: EnpalConfigEntry) -> bo
     return unloaded
 
 
+# Prefixes of the repair issues raised per config entry ("<prefix>_<entry_id>").
+ENTRY_ISSUE_PREFIXES = (
+    "enpal_api_available",
+    "legacy_wallbox_addon",
+    "wallbox_status_source_missing",
+    "html_mode_unsupported_firmware",
+)
+
+
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Drop the stored Enpal API key list of a removed entry."""
+    """Drop the stored Enpal API key list and the repair issues of a removed entry.
+
+    Without this the issues stayed until the next restart and their repair
+    flow ended with "entry not found".
+    """
+    from homeassistant.helpers import issue_registry as ir
+
     from .enpal_api_keys import async_remove_key_store
 
     await async_remove_key_store(hass, entry.entry_id)
+    for prefix in ENTRY_ISSUE_PREFIXES:
+        ir.async_delete_issue(hass, DOMAIN, f"{prefix}_{entry.entry_id}")

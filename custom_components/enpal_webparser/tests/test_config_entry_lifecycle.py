@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from homeassistant.exceptions import ConfigEntryNotReady
@@ -431,3 +431,18 @@ def test_only_one_enpal_box_per_installation():
 
     manifest = Path(integration.__file__).parent / "manifest.json"
     assert json.loads(manifest.read_text(encoding="utf-8"))["single_config_entry"] is True
+
+
+@pytest.mark.asyncio
+async def test_removed_entry_takes_its_repair_issues_along(monkeypatch):
+    from custom_components.enpal_webparser import enpal_api_keys
+
+    deleted = []
+    monkeypatch.setattr(enpal_api_keys, "async_remove_key_store", AsyncMock())
+    monkeypatch.setattr("homeassistant.helpers.issue_registry.async_delete_issue",
+                        lambda hass, domain, issue_id: deleted.append((domain, issue_id)))
+    await integration.async_remove_entry(MagicMock(), SimpleNamespace(entry_id="e1"))
+    assert sorted(i for _, i in deleted) == [
+        "enpal_api_available_e1", "html_mode_unsupported_firmware_e1",
+        "legacy_wallbox_addon_e1", "wallbox_status_source_missing_e1"]
+    assert {d for d, _ in deleted} == {"enpal_webparser"}
