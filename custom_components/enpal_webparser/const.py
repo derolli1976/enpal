@@ -191,12 +191,10 @@ SENSOR_KEY_GROUPS = {
     "Energy.Battery.Charge.Level": "Battery",
     "Energy.Battery.Charge.Level.Unit.1": "Battery",
     "Energy.Battery.Charge.Level.Unit.2": "Battery",
-    # Battery card since firmware 8.53 and deviceType "battery" in the Enpal
-    # API (8.50/8.51 showed both lifetime counters on the Inverter card).
-    "Energy.Battery.Charge.Lifetime": "Battery",
+    "Energy.Battery.Charge.Lifetime": "Inverter",
     "Energy.Battery.Discharge.Day": "Battery",
     "Energy.Battery.Discharge.Day.Inverter": "Inverter",
-    "Energy.Battery.Discharge.Lifetime": "Battery",
+    "Energy.Battery.Discharge.Lifetime": "Inverter",
     "Energy.Consumption.Total.Day": "Site Data",
     "Energy.Consumption.Total.Lifetime": "Site Data",
     "Energy.Grid.Export.Day": "Inverter",
@@ -388,11 +386,10 @@ SENSOR_KEY_GROUPS.update({
     "Current.Wallbox.Connector.1.Phase.C.Raw": "Wallbox",
     "Dongle.BackendConnection": "Inverter",
     "Dongle.SerialNumber": "Inverter",
-    # IoTEdgeDevice card on firmware 8.53, deviceType "iotEdgeDevice" in the API.
-    "Eebus.CertExpiry": "IoTEdgeDevice",
-    "Eebus.ConnectionState": "IoTEdgeDevice",
-    "Eebus.DiscoveryState": "IoTEdgeDevice",
-    "Eebus.Ski": "IoTEdgeDevice",
+    "Eebus.CertExpiry": "ControlBox",
+    "Eebus.ConnectionState": "ControlBox",
+    "Eebus.DiscoveryState": "ControlBox",
+    "Eebus.Ski": "ControlBox",
     "Energy.Battery.Capacity": "Battery",
     "Energy.Battery.Charge.Level.Absolute": "Battery",
     "Energy.Battery.Charge.Load": "Battery",
@@ -476,6 +473,20 @@ SENSOR_KEY_GROUPS.update({
     "Voltage.String.1.Huawei": "Inverter",
     "Voltage.String.2.Huawei": "Inverter",
 })
+
+# Groups of the box's own device model (firmware 8.53 page, deviceType in the
+# Enpal API) where they differ from the 8.50 to 8.52 pages. Used by the Enpal
+# API and InfluxDB, which the user chooses for new firmware. The WebSocket
+# client keeps SENSOR_KEY_GROUPS: on 8.51/8.52 its rows carry no card, and
+# changing the group there would give those users new entity ids.
+OFFICIAL_KEY_GROUPS = {
+    "Energy.Battery.Charge.Lifetime": "Battery",
+    "Energy.Battery.Discharge.Lifetime": "Battery",
+    "Eebus.CertExpiry": "IoTEdgeDevice",
+    "Eebus.ConnectionState": "IoTEdgeDevice",
+    "Eebus.DiscoveryState": "IoTEdgeDevice",
+    "Eebus.Ski": "IoTEdgeDevice",
+}
 
 # --- Date/Time Formats ---
 ENPAL_TIMESTAMP_FORMAT = "%m/%d/%Y %H:%M:%S"

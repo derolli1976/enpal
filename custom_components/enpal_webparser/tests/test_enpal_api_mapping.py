@@ -23,6 +23,7 @@ from custom_components.enpal_webparser.api.enpal_api_mapping import (
     resolve_group,
 )
 from custom_components.enpal_webparser.const import (
+    OFFICIAL_KEY_GROUPS,
     SENSOR_KEY_ALIASES,
     SENSOR_KEY_GROUPS,
 )
@@ -228,10 +229,12 @@ def test_collector_device_types_do_not_change_entity_ids():
                            "timestamp": "2026-03-01T10:00:00.000Z"})
             assert make_id(sensor["name"]) == expected_uid, (key, device_type)
 
-    # In general: every key the group table knows lands in that group.
+    # In general: every key the group tables know lands in that group; the
+    # box's own groups (firmware 8.53) come first.
     for key, sensor in sensors.items():
         alias = SENSOR_KEY_ALIASES.get(key, key)
-        expected = SENSOR_KEY_GROUPS.get(key) or SENSOR_KEY_GROUPS.get(alias)
+        expected = (OFFICIAL_KEY_GROUPS.get(key) or SENSOR_KEY_GROUPS.get(key)
+                    or SENSOR_KEY_GROUPS.get(alias))
         if expected:
             assert sensor["group"] == expected, key
             assert sensor["name"] == friendly_name(expected, alias)
@@ -508,3 +511,13 @@ def test_strings_stay_strings_numbers_stay_numbers(raw, expected):
                    "deviceType": "wallbox", "timestamp": "2026-03-01T10:00:00.000Z"})
     assert sensor["value"] == expected
     assert type(sensor["value"]) is type(expected)
+
+
+def test_websocket_table_keeps_the_old_groups():
+    """On 8.51/8.52 the WebSocket rows carry no card and take their group from
+    SENSOR_KEY_GROUPS; only Enpal API and InfluxDB use the 8.53 groups."""
+    for key in ("Energy.Battery.Charge.Lifetime", "Energy.Battery.Discharge.Lifetime"):
+        assert SENSOR_KEY_GROUPS[key] == "Inverter"
+        assert OFFICIAL_KEY_GROUPS[key] == "Battery"
+    assert SENSOR_KEY_GROUPS["Eebus.Ski"] == "ControlBox"
+    assert OFFICIAL_KEY_GROUPS["Eebus.Ski"] == "IoTEdgeDevice"
