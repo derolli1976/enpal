@@ -66,8 +66,10 @@ class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
         """
         self._hass = hass
         self._api_client = api_client
-        self._attr_name = "Wallbox Mode"
+        self._attr_translation_key = "charging_mode"
         self._attr_unique_id = "enpal_wallbox_mode_select"
+        # Entity id as before 4.0.0 ("Wallbox Mode").
+        self.entity_id = "select.wallbox_mode"
         self._attr_options = list(WALLBOX_MODE_MAP.values())
         self._current_option = None
         self._pending_change = None

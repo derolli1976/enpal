@@ -187,6 +187,52 @@
       "name": "Power sensor"
     }
   },
+  "entity": {
+    "button": {
+      "start_charging": {
+        "name": "Start charging"
+      },
+      "stop_charging": {
+        "name": "Stop charging"
+      },
+      "set_mode_eco": {
+        "name": "Activate Eco mode"
+      },
+      "set_mode_full": {
+        "name": "Activate Full mode"
+      },
+      "set_mode_solar": {
+        "name": "Activate Solar mode"
+      },
+      "set_mode_smart": {
+        "name": "Activate Smart mode"
+      }
+    },
+    "select": {
+      "charging_mode": {
+        "name": "Charging mode"
+      }
+    },
+    "sensor": {
+      "dc_energy_total": {
+        "name": "Energy produced total (DC)"
+      },
+      "dc_energy_today": {
+        "name": "Energy produced today (DC)"
+      },
+      "charging_mode": {
+        "name": "Charging mode"
+      },
+      "status": {
+        "name": "Status"
+      }
+    },
+    "switch": {
+      "charging": {
+        "name": "Charging"
+      }
+    }
+  },
   "issues": {
     "html_mode_unsupported_firmware": {
       "title": "HTML mode no longer works with firmware {firmware_version}",

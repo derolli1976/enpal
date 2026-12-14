@@ -45,10 +45,15 @@ _DEFAULT_ENTITY_IDS = {
 }
 
 
+def wallbox_default_entity_id(unique_id: str) -> str:
+    """Entity id a wallbox sensor suggests when it is registered."""
+    return _DEFAULT_ENTITY_IDS[unique_id]
+
+
 def wallbox_sensor_entity_id(hass: HomeAssistant, unique_id: str) -> str:
     """Entity id of a wallbox sensor; its default before it is registered."""
     entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, unique_id)
-    return entity_id or _DEFAULT_ENTITY_IDS[unique_id]
+    return entity_id or wallbox_default_entity_id(unique_id)
 
 
 class WallboxApiClient:

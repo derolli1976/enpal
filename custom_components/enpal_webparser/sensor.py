@@ -41,7 +41,11 @@ from .devices import GROUP_INVERTER, GROUP_WALLBOX, EnpalDeviceEntity
 from .entity_factory import build_sensor_entity
 from .last_known_data import MAX_STALE_INTERVALS, STALE_KEY, LastKnownData
 from .runtime import EnpalConfigEntry
-from .wallbox_api import WALLBOX_MODE_UNIQUE_ID, WALLBOX_STATUS_UNIQUE_ID
+from .wallbox_api import (
+    WALLBOX_MODE_UNIQUE_ID,
+    WALLBOX_STATUS_UNIQUE_ID,
+    wallbox_default_entity_id,
+)
 
 from .utils import make_id
 
@@ -256,8 +260,10 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
 
     def __init__(self, hass: HomeAssistant, coordinator: DataUpdateCoordinator, sensor_names: list[str], interval_seconds: int):
         self.hass = hass
-        self._attr_name = str("Inverter: Energy produced total (DC)")
-        self._attr_unique_id = str("cumulative_energy_produced_dc_kwh")
+        self._attr_translation_key = "dc_energy_total"
+        self._attr_unique_id = "cumulative_energy_produced_dc_kwh"
+        # Entity id as before 4.0.0 ("Inverter: Energy produced total (DC)").
+        self.entity_id = "sensor.inverter_energy_produced_total_dc"
         self._attr_device_class = SensorDeviceClass.ENERGY
         self._attr_state_class = SensorStateClass.TOTAL_INCREASING
         self._attr_native_unit_of_measurement = "kWh"
@@ -421,8 +427,10 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
 
     def __init__(self, hass: HomeAssistant, source: CumulativeEnergySensor):
         self.hass = hass
-        self._attr_name = str("Inverter: Energy produced today (DC)")
-        self._attr_unique_id = str("daily_energy_produced_dc_kwh")
+        self._attr_translation_key = "dc_energy_today"
+        self._attr_unique_id = "daily_energy_produced_dc_kwh"
+        # Entity id as before 4.0.0 ("Inverter: Energy produced today (DC)").
+        self.entity_id = "sensor.inverter_energy_produced_today_dc"
         self._attr_device_class = SensorDeviceClass.ENERGY
         self._attr_state_class = SensorStateClass.TOTAL
         self._attr_native_unit_of_measurement = "kWh"
@@ -496,13 +504,22 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
         self.async_write_ha_state()
 
 
+# Translation keys of the wallbox mode and status sensors. The polled and
+# the native sensors share unique id, translation key and entity id.
+_WALLBOX_SENSOR_TRANSLATION_KEYS = {
+    WALLBOX_MODE_UNIQUE_ID: "charging_mode",
+    WALLBOX_STATUS_UNIQUE_ID: "status",
+}
+
+
 class WallboxCoordinatorEntity(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
     _enpal_group = GROUP_WALLBOX
 
-    def __init__(self, coordinator, name, unique_id, key):
+    def __init__(self, coordinator, unique_id, key):
         super().__init__(coordinator)
-        self._attr_name = str(name)
-        self._attr_unique_id = str(unique_id)
+        self._attr_translation_key = _WALLBOX_SENSOR_TRANSLATION_KEYS[unique_id]
+        self._attr_unique_id = unique_id
+        self.entity_id = wallbox_default_entity_id(unique_id)
         self._key = key
         self._attr_icon = "mdi:ev-station"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -515,11 +532,11 @@ class WallboxCoordinatorEntity(EnpalDeviceEntity, CoordinatorEntity, SensorEntit
 
 class WallboxModeSensor(WallboxCoordinatorEntity):
     def __init__(self, coordinator):
-        super().__init__(coordinator, "Wallbox Lademodus", WALLBOX_MODE_UNIQUE_ID, "mode")
+        super().__init__(coordinator, WALLBOX_MODE_UNIQUE_ID, "mode")
 
 class WallboxStatusSensor(WallboxCoordinatorEntity):
     def __init__(self, coordinator):
-        super().__init__(coordinator, "Wallbox Status", WALLBOX_STATUS_UNIQUE_ID, "status")
+        super().__init__(coordinator, WALLBOX_STATUS_UNIQUE_ID, "status")
 
 
 class WallboxNativeSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
@@ -527,17 +544,17 @@ class WallboxNativeSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
 
     Firmware 8.50+ exposes the wallbox charge mode and connection state on the
     deviceMessages page, so they do not require polling the wallbox client.
-    The entity reuses the same unique_id/name as the polled wallbox sensors
-    so that select/switch/button references (e.g. ``sensor.wallbox_lademodus``)
-    keep working unchanged.
+    The entity shares unique id, translation key and entity id with the
+    polled wallbox sensor, so switch, select and buttons find it the same way.
     """
 
     _enpal_group = GROUP_WALLBOX
 
-    def __init__(self, coordinator, name, unique_id, source_key, lower=False):
+    def __init__(self, coordinator, unique_id, source_key, lower=False):
         super().__init__(coordinator)
-        self._attr_name = str(name)
-        self._attr_unique_id = str(unique_id)
+        self._attr_translation_key = _WALLBOX_SENSOR_TRANSLATION_KEYS[unique_id]
+        self._attr_unique_id = unique_id
+        self.entity_id = wallbox_default_entity_id(unique_id)
         self._source_key = source_key
         self._lower = lower
         self._attr_icon = "mdi:ev-station"
@@ -556,12 +573,12 @@ class WallboxNativeSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
 
 class WallboxNativeModeSensor(WallboxNativeSensor):
     def __init__(self, coordinator, source_key):
-        super().__init__(coordinator, "Wallbox Lademodus", WALLBOX_MODE_UNIQUE_ID, source_key)
+        super().__init__(coordinator, WALLBOX_MODE_UNIQUE_ID, source_key)
 
 
 class WallboxNativeStatusSensor(WallboxNativeSensor):
     def __init__(self, coordinator, source_key):
         # Status is compared case-sensitively elsewhere (state == "charging"),
         # so normalize the raw value (e.g. "Charging") to lower case.
-        super().__init__(coordinator, "Wallbox Status", WALLBOX_STATUS_UNIQUE_ID, source_key, lower=True)
+        super().__init__(coordinator, WALLBOX_STATUS_UNIQUE_ID, source_key, lower=True)
 
