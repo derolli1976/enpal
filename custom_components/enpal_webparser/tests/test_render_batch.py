@@ -966,3 +966,47 @@ def test_is_connected_detects_dead_socket():
     client.ws.closed = False
     client._read_task.done = lambda: True
     assert client.is_connected() is False
+
+
+# ---------------------------------------------------------------------------
+# Malformed batches from the box: bounded work, never an exception
+# ---------------------------------------------------------------------------
+
+def _vlq(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        if not value:
+            out.append(byte)
+            return bytes(out)
+        out.append(byte | 0x80)
+
+
+def _batch(blob, offsets):
+    """String data, the offset table and the 20-byte footer pointing at it."""
+    table = struct.pack("<%di" % len(offsets), *offsets)
+    return blob + table + bytes(16) + struct.pack("<i", len(blob))
+
+
+def test_synthetic_batch_keeps_the_string_order():
+    blob = _vlq(3) + b"abc" + _vlq(2) + b"de"
+    # An offset outside the batch keeps the following indices aligned.
+    assert parse_render_batch_strings(_batch(blob, [0, 4, -1, 4])) == ["abc", "de", "", "de"]
+
+
+def test_length_longer_than_five_bytes_is_rejected():
+    blob = b"\x80" * 5 + b"\x01" + b"x"
+    assert parse_render_batch_strings(_batch(blob, [0])) == []
+
+
+def test_string_running_past_the_end_is_rejected():
+    blob = _vlq(1000) + b"abc"
+    assert parse_render_batch_strings(_batch(blob, [0])) == []
+
+
+def test_table_decoding_more_than_the_batch_holds_is_rejected():
+    """Many entries pointing at one long string: the work stays bounded."""
+    blob = _vlq(1000) + b"x" * 1000
+    assert parse_render_batch_strings(_batch(blob, [0] * 200)) == []
+
