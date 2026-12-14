@@ -75,7 +75,7 @@
     },
     "error": {
       "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.2.70) or a URL starting with http://.",
-      "unreachable": "The URL could not be reached - please check the connection and address.",
+      "unreachable": "The Enpal Box cannot be reached at this address. Check the IP address and that Home Assistant and the box are on the same network.",
       "no_devices_found": "No Enpal devices found on your network. Please use manual setup.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation. The input fields then appear at the bottom of the form.",
       "influx_unreachable": "The box's InfluxDB is not reachable or token/organisation/bucket are wrong. Check the values and that the box is powered on.",
@@ -157,7 +157,7 @@
     },
     "error": {
       "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.2.70) or a URL starting with http://.",
-      "unreachable": "The URL could not be reached - please check the connection and address.",
+      "unreachable": "The Enpal Box cannot be reached at this address. Check the IP address and that Home Assistant and the box are on the same network.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation.",
       "influx_unreachable": "The box's InfluxDB is not reachable or token/organisation/bucket are wrong. Check the values and that the box is powered on.",
       "enrol_window_closed": "The setup window of the Enpal Box is not open. If the box has just started up, wait a moment and confirm again. Otherwise switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",
@@ -342,12 +342,12 @@
     "setup_mode": {
       "options": {
         "discover": "Auto-discover Enpal boxes on the network",
-        "manual": "Manual setup (enter URL)"
+        "manual": "Manual setup (enter the IP address)"
       }
     },
     "discovered_device": {
       "options": {
-        "manual": "Enter URL manually"
+        "manual": "Enter the IP address manually"
       }
     },
     "data_source": {
