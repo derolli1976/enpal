@@ -20,9 +20,9 @@
       },
       "manual": {
         "title": "Manuelle Einrichtung",
-        "description": "Gib die URL oder IP-Adresse deiner Enpal Box ein.",
+        "description": "Gib die IP-Adresse deiner Enpal Box ein, z. B. 192.168.2.70. Du findest sie in deinem Router.",
         "data": {
-          "url": "URL / IP-Adresse der Enpal Box"
+          "url": "IP-Adresse der Enpal Box"
         }
       },
       "configure": {
@@ -102,7 +102,7 @@
         "title": "Optionen anpassen",
         "description": "Hier kannst du zusätzliche Einstellungen vornehmen\n\n{firmware_warning}",
         "data": {
-          "url": "URL / IP-Adresse der Enpal Box",
+          "url": "IP-Adresse der Enpal Box",
           "interval": "Abfrageintervall (in Sekunden) - Weniger als 60 Sekunden wird nicht empfohlen!",
           "wallbox_mode_source": "Wallbox-Lademodus-Sensor (Firmware 8.50+) - auf Automatisch lassen, außer der falsche Sensor wird verwendet",
           "wallbox_status_source": "Wallbox-Status-Sensor (Firmware 8.50+) - auf Automatisch lassen, außer der falsche Sensor wird verwendet",

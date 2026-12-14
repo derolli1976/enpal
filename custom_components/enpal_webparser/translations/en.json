@@ -20,9 +20,9 @@
       },
       "manual": {
         "title": "Manual Setup",
-        "description": "Enter the URL of your Enpal device's web interface",
+        "description": "Enter the IP address of your Enpal Box, e.g. 192.168.2.70. Your router lists it.",
         "data": {
-          "url": "URL / IP address of the Enpal Box"
+          "url": "IP address of the Enpal Box"
         }
       },
       "configure": {
@@ -102,7 +102,7 @@
         "title": "Adjust Options",
         "description": "Here you can configure additional settings\n\n{firmware_warning}",
         "data": {
-          "url": "URL / IP address of the Enpal Box",
+          "url": "IP address of the Enpal Box",
           "interval": "Polling interval (in seconds) - Intervals below 60 seconds are not recommended!",
           "wallbox_mode_source": "Wallbox charge mode sensor (firmware 8.50+) - leave on Auto-detect unless the wrong sensor is used",
           "wallbox_status_source": "Wallbox status sensor (firmware 8.50+) - leave on Auto-detect unless the wrong sensor is used",

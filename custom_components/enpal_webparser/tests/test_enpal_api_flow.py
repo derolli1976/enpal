@@ -1168,3 +1168,26 @@ async def test_empty_influx_token_keeps_the_stored_one(monkeypatch):
     assert errors == {}
     assert seen["token"] == "stored-token"
     assert result["influx_token"] == "stored-token"
+
+
+@pytest.mark.parametrize("stored, shown", [
+    ("http://192.168.2.70/deviceMessages", "192.168.2.70"),
+    ("http://192.168.2.70:8080/deviceMessages", "192.168.2.70:8080"),
+    ("http://enpal.local/proxy/deviceMessages", "http://enpal.local/proxy/deviceMessages"),
+])
+def test_forms_show_the_plain_address(stored, shown):
+    from custom_components.enpal_webparser.config_flow import display_address, sanitize_url
+
+    assert display_address(stored) == shown
+    assert sanitize_url(shown) == (stored, None)
+
+
+@pytest.mark.asyncio
+async def test_manual_step_has_no_prefilled_url():
+    flow = _config_flow()
+    result = await flow.async_step_manual()
+    field = next(iter(result["data_schema"].schema))
+    assert str(field) == "url"
+    import voluptuous as vol
+
+    assert field.default is vol.UNDEFINED

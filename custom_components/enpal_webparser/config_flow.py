@@ -115,6 +115,19 @@ def is_valid_enpal_url_format(url: str) -> bool:
     return valid
 
 
+def display_address(url: str) -> str:
+    """What the forms show for a stored URL: the plain address of the box.
+
+    "http://192.168.2.70/deviceMessages" -> "192.168.2.70" (sanitize_url
+    builds the URL again). Any other URL is shown as it is.
+    """
+    try:
+        host = host_from_url(url)
+    except ValueError:
+        return url
+    return host if url == f"http://{host}/deviceMessages" else url
+
+
 def sanitize_url(raw_url: str) -> tuple[str, str | None]:
     """URL of the deviceMessages page from what the user typed.
 
@@ -462,7 +475,7 @@ def get_form_schema(
     offer_psk_actions: bool = False,
 ) -> vol.Schema:
     schema: dict[Any, Any] = {
-        vol.Required("url", default=cast(Any, config["url"])): str,
+        vol.Required("url", default=cast(Any, display_address(config["url"]))): str,
         vol.Required("interval", default=cast(Any, config["interval"])): int,
         vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
             DATA_SOURCES, "data_source"
@@ -785,7 +798,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         return self.async_show_form(
             step_id="manual",
             data_schema=vol.Schema({
-                vol.Required("url", default=DEFAULT_URL): str,
+                vol.Required("url"): str,
             }),
         )
 
