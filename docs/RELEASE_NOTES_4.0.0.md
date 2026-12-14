@@ -2,9 +2,9 @@
 
 Mit 4.0.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware in der nächsten Zeit nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
 
-Außerdem ist die Integration gründlich überarbeitet. Dabei entfallen einige alte Funktionen, etwa die Auswahl der Sensorgruppen und das Wallbox Add-on. Deshalb ist 4.0.0 eine neue Hauptversion; was sich ändert, steht unter Kompatibilität.
+Außerdem ist die Integration gründlich überarbeitet. Dabei entfallen einige alte Funktionen, etwa die Auswahl der Sensorgruppen und das Wallbox Add-on, und die Entitäten heißen jetzt nach dem Standard von Home Assistant. Deshalb ist 4.0.0 eine neue Hauptversion; was sich ändert, steht unter Kompatibilität.
 
-Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b10 zusammen.
+Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b11 zusammen.
 
 ---
 
@@ -54,6 +54,7 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 - **DC-Tageszähler:** Er meldet den Tagesbeginn so, wie die Statistik von Home Assistant ihn erwartet, und richtet sich nach der Zeitzone von Home Assistant.
 - **InfluxDB:** Ein einzelner ungültiger Messwert (NaN) lässt nicht mehr den ganzen Abruf scheitern.
 - **Entlastung:** Die Seite der Box wird nicht mehr im Haupt-Thread von Home Assistant ausgewertet.
+- **Namen nach Home-Assistant-Standard:** Home Assistant setzt den Gerätenamen vor den Namen der Entität, etwa "Wechselrichter Power DC Total". Die Bedienelemente der Wallbox und die berechneten DC-Zähler heißen auf Deutsch und Englisch passend zur Sprache von Home Assistant. Die Entity-IDs bleiben, auch bei neuen Installationen.
 - **Stabiler beim Neuladen und Entfernen** der Integration.
 
 ## 🧪 Getestet
@@ -62,7 +63,9 @@ _Wird nach Abschluss der Tests ergänzt._
 
 ## 🔄 Kompatibilität
 
-- Keine Änderungen an Entity-IDs.
+- Keine Änderungen an Entity-IDs, auch nicht bei neuen Installationen.
+- **Neue Anzeigenamen:** Home Assistant setzt den Gerätenamen vor den Namen der Entität. Dashboards und Karten ohne eigene Namen zeigen die neuen Namen. Selbst vergebene Namen bleiben.
+- **Nur noch eine Enpal Box** pro Home Assistant. Vorhandene Einträge bleiben unverändert.
 - Ist die Box nicht erreichbar, werden die Entitäten nach drei Abfrageintervallen `unavailable`.
 - Die Auswahl der Sensorgruppen entfällt. Im WebSocket-Modus können dadurch einige neue Sensoren erscheinen.
 - **Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer** oder die Enpal API. Das alte Wallbox Add-on wird nicht mehr genutzt.

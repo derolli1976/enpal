@@ -25,7 +25,7 @@ Eine Home Assistant Integration für Enpal Solaranlagen. Sie liest die Daten lok
 ## ✨ Funktionen
 
 - **Lokal:** Alle Daten kommen direkt von der Enpal Box in deinem Netzwerk.
-- **Geräte:** Enpal Box, Wechselrichter, Batterie, Wallbox, Wärmepumpe und Stromsensor erscheinen als eigene Geräte und lassen sich Bereichen zuordnen.
+- **Geräte:** Enpal Box, Wechselrichter, Batterie, Wallbox, Wärmepumpe und Stromsensor erscheinen als eigene Geräte und lassen sich Bereichen zuordnen. Die Entitäten heißen nach ihrem Gerät, etwa "Wechselrichter Power DC Total" mit der Entity-ID `sensor.inverter_power_dc_total`.
 - **Sensoren:** Leistung, Energie, Ladestand, Temperaturen und Status der Anlage.
 - **Energy Dashboard:** Alle nötigen Energiezähler sind vorhanden.
 - **Wallbox-Steuerung:** Lademodus (Eco, Solar, Full, Smart), Laden starten und stoppen.
@@ -53,7 +53,7 @@ Eine Home Assistant Integration für Enpal Solaranlagen. Sie liest die Daten lok
 
 3. Dem Assistenten folgen. "Automatisch erkennen" sucht die Box und wählt die Datenquelle.
 
-Datenquelle und Wallbox-Steuerung kannst du später über das Zahnrad der Integration ändern. Wechselrichter, Batterie, Wallbox, Wärmepumpe und Stromsensor erscheinen als eigene Geräte. Brauchst du die Werte eines Geräts nicht, deaktivierst du das Gerät oder einzelne Entitäten direkt in Home Assistant.
+Pro Home Assistant lässt sich eine Enpal Box einrichten. Datenquelle und Wallbox-Steuerung kannst du später über das Zahnrad der Integration ändern. Wechselrichter, Batterie, Wallbox, Wärmepumpe und Stromsensor erscheinen als eigene Geräte. Brauchst du die Werte eines Geräts nicht, deaktivierst du das Gerät oder einzelne Entitäten direkt in Home Assistant.
 
 ---
 

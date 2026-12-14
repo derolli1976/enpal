@@ -1,6 +1,6 @@
-# 3.4.0b10 - Beta: Enpal API als neue Datenquelle
+# 3.4.0b11 - Beta: Enpal API als neue Datenquelle
 
-Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b9.
+Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b10.
 
 > ⚠️ **Voraussetzung:** Die Enpal Box braucht eine Firmware, die die Schnittstelle bereits anbietet. Auf älterer Firmware bleibt alles beim Alten: Die automatische Erkennung wählt dann WebSocket oder HTML, und es erscheint kein Hinweis.
 
@@ -8,7 +8,15 @@ Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als D
 
 ---
 
-## 🆕 Neu in b10
+## 🆕 Neu in b11
+
+Ergebnis des Code-Reviews, sechster Teil:
+
+- **Namen nach Home-Assistant-Standard:** Home Assistant setzt den Gerätenamen jetzt vor den Namen der Entität. Aus "Inverter: Power DC Total" wird "Wechselrichter Power DC Total", auf der Geräteseite steht nur "Power DC Total". Werte der Enpal Box selbst behalten ihre Gruppe im Namen, etwa "Enpal Box Site Data: Power Consumption Total". Schalter, Moduswahl, Buttons und Status der Wallbox und die beiden berechneten DC-Zähler haben jetzt übersetzte Namen auf Deutsch und Englisch. Bisher hießen die Buttons immer deutsch, Schalter und Moduswahl immer englisch.
+- **Entity-IDs bleiben:** Bestehende Entity-IDs ändern sich nicht, auch selbst vergebene nicht. Neue Installationen bekommen dieselben IDs wie bisher, etwa `sensor.inverter_power_dc_total`, unabhängig von der Sprache. Historie, Statistiken, Energy Dashboard und Automationen laufen weiter. Hast du einer Entität selbst einen Namen gegeben, bleibt er.
+- **Nur noch eine Enpal Box:** Pro Home Assistant lässt sich nur noch eine Box einrichten. Eine zweite hat nie funktioniert, ihre Entitäten kollidierten mit denen der ersten. Vorhandene Einträge bleiben unverändert.
+
+## 📦 Aus b10
 
 Ergebnis des Code-Reviews, fünfter Teil (Umbau ohne neue Funktionen):
 
@@ -138,7 +146,9 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 
 ## 🔄 Kompatibilität
 
-- Keine Änderungen an Entity-IDs
+- Keine Änderungen an Entity-IDs, auch nicht bei neuen Installationen
+- Neue Anzeigenamen: Home Assistant setzt den Gerätenamen vor den Namen der Entität. Dashboards und Karten ohne eigene Namen zeigen die neuen Namen.
+- Nur noch eine Enpal Box pro Home Assistant
 - Energiezähler aller Datenquellen halten unplausible Sprünge zurück. Tageszähler gehen deshalb erst etwa 2 Minuten nach Mitternacht auf 0.
 - Ist die Box länger als drei Abfrageintervalle (Standard: 3 Minuten) nicht erreichbar, werden die Entitäten `unavailable`. Bisher blieb der letzte Wert stehen.
 - Die Auswahl der Sensorgruppen entfällt. Im WebSocket-Modus können dadurch einige neue Sensoren erscheinen.
