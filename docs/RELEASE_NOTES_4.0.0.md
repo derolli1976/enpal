@@ -2,9 +2,9 @@
 
 Mit 4.0.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware in der nächsten Zeit nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
 
-Außerdem ist die Integration gründlich überarbeitet. Dabei entfallen einige alte Funktionen, etwa die Auswahl der Sensorgruppen und das Wallbox Add-on, und die Entitäten heißen jetzt nach dem Standard von Home Assistant. Die Integration braucht Home Assistant 2026.10 oder neuer. Deshalb ist 4.0.0 eine neue Hauptversion; was sich ändert, steht unter Kompatibilität.
+Außerdem ist die Integration gründlich überarbeitet. Dabei entfallen einige alte Funktionen, etwa die Auswahl der Sensorgruppen, das Wallbox Add-on und die Option "Wallbox-Steuerung aktivieren", und die Entitäten heißen jetzt nach dem Standard von Home Assistant. Die Integration braucht Home Assistant 2026.10 oder neuer. Deshalb ist 4.0.0 eine neue Hauptversion; was sich ändert, steht unter Kompatibilität.
 
-Das Release fasst die Betas 3.4.0b4, 3.4.0b5 und 3.9.9b1 zusammen.
+Das Release fasst die Betas 3.4.0b4, 3.4.0b5, 3.9.9b1 und 3.9.9b2 zusammen.
 
 ---
 
@@ -40,7 +40,7 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 
 - **Firmware 8.53:** Die Box und ihre Firmware-Version werden wieder erkannt. Der Hinweis "HTML-Modus funktioniert nicht mehr" erscheint nur noch, wenn die Box wirklich keine Daten liefert.
 - **Einrichtung:** Der Assistent erscheint vollständig in deiner Sprache. "Keines davon" bei der Gerätesuche führt jetzt zur manuellen Eingabe.
-- **Manuelle Einrichtung:** Die reine IP-Adresse der Box reicht, z. B. `192.168.1.50`. `http://` und `/deviceMessages` ergänzt die Integration selbst.
+- **Manuelle Einrichtung:** Der Assistent fragt nach der IP-Adresse der Box, z. B. `192.168.1.50`. `http://` und `/deviceMessages` ergänzt die Integration selbst, eine vollständige URL geht weiter. Ist die Adresse nicht erreichbar, kommt die Meldung nach etwa 10 Sekunden statt nach knapp einer Minute.
 - **Gerätesuche:** Die Suche zeigt eine Fortschrittsanzeige und hört auf, sobald sie eine Box gefunden hat. In größeren Netzen brach sie vorher nach etwa einer Minute mit "Unknown error occurred" ab, obwohl sie die Box schon gefunden hatte.
 - **Weniger Log-Einträge** und keine Warnungen mehr ab Home Assistant 2026.12.
 - **DC-Energiezähler:** Fehlt die DC-Leistung kurz, zählt der Zähler für die Lücke nichts mehr hinzu.
@@ -50,7 +50,7 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 - **Wallbox ohne Add-on:** Die Integration steuert die Wallbox in jeder Datenquelle selbst, über die Enpal API oder die Wallbox-Seite der Box. Das alte Wallbox Add-on wird nicht mehr genutzt. Läuft es noch, erinnert dich ein Hinweis unter Reparaturen ans Deinstallieren. Schlägt ein Wallbox-Befehl fehl, zeigt die Oberfläche eine Fehlermeldung.
 - **Wallbox:** Leistung und Ströme zeigen bei unbekanntem Wallbox-Status nicht mehr 0. Befehle und Statusabfragen laufen nacheinander. Bestätigt die Wallbox einen Befehl nicht, zeigen Schalter und Moduswahl nach 2 Minuten (bei längerem Abfrageintervall nach zwei Intervallen) wieder den tatsächlichen Zustand.
 - **Kein Hängen bei einer stummen Box:** Antwortet die Box beim Verbindungsaufbau nicht, bricht die Integration nach 30 Sekunden ab, statt hängen zu bleiben.
-- **Debug-Log:** Der InfluxDB-Token steht nicht mehr im Log.
+- **InfluxDB-Token:** Er steht nicht mehr im Log und erscheint in den Optionen nur noch als verdecktes Feld. Lässt du das Feld leer, bleibt der gespeicherte Token.
 - **Weniger Optionen:** Die wirkungslose Option "HTTP-Timeout" ist entfernt.
 - **Umbenannte Entitäten:** Wallbox-Schalter, Moduswahl, Buttons, Wallbox-Leistung und der DC-Tageszähler funktionieren auch, wenn du ihre Bezugs-Entitäten umbenennst.
 - **Ohne psutil:** Die Gerätesuche ermittelt die eigenen Netzwerke über Home Assistant.
