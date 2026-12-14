@@ -53,6 +53,7 @@ In WebSocket mode the box pushes a binary Blazor RenderBatch on every change (~e
 - **Slow path / safety net**: the coordinator's existing periodic full scrape (`fetch_data()` → `_set_baseline`, default 60 s) refreshes the baseline and corrects ambiguous/new/oversized rows.
 - **Deliberately skipped on the fast path** (handled by the full scrape): ~10 ambiguous keys whose dotted name appears in two groups (e.g. `power_ac_phase_a/b/c`, `voltage_phase_a/b/c` in Inverter+PowerSensor; `power_battery_charge_discharge` etc. in Inverter+Battery), empty values, and values >200 chars (inverter system state).
 - **Worst case** degrades gracefully to plain interval polling (= current HTML behavior).
+- **Bounds against malformed frames**: `parse_render_batch_strings` decodes the strings in place, a length (VLQ) has at most 5 bytes, and a table that decodes more than twice the batch size counts as malformed (`[]`). `protocol.decode_messages` keeps the messages before a broken one instead of raising. WebSocket limits: `max_msg_size` 65535 for the Enpal API (one Noise message), `BLAZOR_MAX_MESSAGE` (4 MiB, aiohttp's default) for the Blazor clients.
 
 ### Special Parsing Logic: Inverter System State
 The inverter "System State" sensor contains a 200+ character bitfield string like `"State Decimal: 1234 Bits: 0101010101..."`.
@@ -81,6 +82,8 @@ pytest custom_components/enpal_webparser/tests/test_utils.py
 # Run with verbose output
 pytest -v
 ```
+
+CI workflows pin every action to a commit SHA with the version in a comment (`uses: actions/checkout@<sha> # v7.0.1`); change both together. Workflows get read access only, unless a job needs more.
 
 Tests need Python 3.14 and Home Assistant 2026.10: `requirements.txt` pins `homeassistant==2026.10.0`, the minimum in `hacs.json` (HACS does not offer the integration to older versions).
 
@@ -163,7 +166,7 @@ _LOGGER.info("[Enpal] Your message: %s", variable)  # Always prefix with [Enpal]
 2. **Timestamp Parsing**: Use `ENPAL_TIMESTAMP_FORMAT = "%m/%d/%Y %H:%M:%S"` - Enpal uses MM/DD/YYYY format
 3. **Unit Conversion**: Wh → kWh conversion happens in `normalize_value_and_unit()` to match HA energy dashboard expectations
 4. **Wallbox Status Dependency**: Switch/select entities listen to `sensor.wallbox_status` state changes - ensure sensor exists before enabling controls
-5. **Wallbox status source naming varies by firmware**: The raw status sensor can be `Status.Wallbox.Connector.1` (→ `status_wallbox_connector_1`) or `Status.Connector.1` (→ `wallbox_status_connector_1`, e.g. Enpal ArC GEN2). Both are in `WALLBOX_STATUS_SOURCE_CANDIDATES` (`const.py`). `Status.Wallbox.Connected` (1/0 attach flag) is intentionally NOT a candidate. If auto-detect fails, `sensor.py` `_manage_wallbox_status_issue()` raises a repair issue and `repairs.py` lets the user pick the source.
+5. **Wallbox status source naming varies by firmware**: The raw status sensor can be `Status.Wallbox.Connector.1` (→ `status_wallbox_connector_1`) or `Status.Connector.1` (→ `wallbox_status_connector_1`, e.g. Enpal ArC GEN2). Both are in `WALLBOX_STATUS_SOURCE_CANDIDATES` (`const.py`). `Status.Wallbox.Connected` (1/0 attach flag) is intentionally NOT a candidate. If auto-detect fails, `sensor.py` `_manage_wallbox_status_issue()` raises a repair issue and `repairs.py` lets the user pick the source. `get_wallbox_source_options` always offers the stored sources too, so saving the options never resets a picked source to "auto".
 6. **Inverter state bitfield differs by vendor**: Huawei ships the bitfield under `Inverter.System.State`, Sungrow under `Inverter.Running.State` (with its own bit labels), and the other key is a short plain value. Detect the bitfield by its value (`_is_system_state_value`), never by a hardcoded key. Bit labels come from the blob (`parse_inverter_state_bits`); `_HISTORIC_BIT_LABELS` keeps the existing Huawei entity ids stable, `INV_BITS` is only the fallback for label-less blobs.
 7. **Blazor event payloads**: Checkbox clicks via `DispatchEventAsync` take exactly `{"value": true}`. `ChangeEventArgs` rejects unknown members such as `"type"`, which broke the hidden-row checkboxes before 3.1.0. `MouseEventArgs` for the wallbox buttons does have a `type` property.
 
@@ -181,7 +184,7 @@ These steps are identical for every release (beta and final):
 ## Branch Context
 Keep this section short: current state and links. Details of each version belong in the release notes, not here.
 
-- **Current**: release prep on `dev`, betas 3.4.0b1 to b12. Minimum Home Assistant 2026.10.0. The final release becomes **4.0.0**, a major version because b6 removed the sensor group selection and the wallbox add-on. Until the Enpal API is tested every PR stays a `3.4.0bN` beta.
+- **Current**: release prep on `dev`, betas 3.4.0b1 to b13. Minimum Home Assistant 2026.10.0. The final release becomes **4.0.0**, a major version because b6 removed the sensor group selection and the wallbox add-on. Until the Enpal API is tested every PR stays a `3.4.0bN` beta.
 - **Release PR**: draft PR #205 dev → main "Release 4.0.0 - Enpal API und Code-Review", milestone v4.0.0. Release notes: [docs/RELEASE_NOTES_4.0.0.md](../docs/RELEASE_NOTES_4.0.0.md). Tracking issue #199 stays open until Enpal rolls the firmware out more widely.
 - **Earlier releases**: see `docs/RELEASE_NOTES_*.md` (3.3.0 sub-devices, 3.2.0 InfluxDB data source and Sungrow system state, 3.1.x firmware 8.51 support).
 - **Diagnostics**: `scripts/sniff_websocket.py` (writes `poc/ws_sniff_*.jsonl`) is built as an executable by `build-sniffer.yml`. Old one-off analysis scripts and planning documents were removed in 3.4.0b8; they are in the git history.

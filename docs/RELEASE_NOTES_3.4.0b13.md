@@ -1,6 +1,6 @@
-# 3.4.0b12 - Beta: Enpal API als neue Datenquelle
+# 3.4.0b13 - Beta: Enpal API als neue Datenquelle
 
-Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b11.
+Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b12.
 
 > ⚠️ **Voraussetzung:** Die Enpal Box braucht eine Firmware, die die Schnittstelle bereits anbietet. Auf älterer Firmware bleibt alles beim Alten: Die automatische Erkennung wählt dann WebSocket oder HTML, und es erscheint kein Hinweis.
 
@@ -8,7 +8,15 @@ Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als D
 
 ---
 
-## 🆕 Neu in b12
+## 🆕 Neu in b13
+
+Ergebnis des Code-Reviews, achter und letzter Teil:
+
+- **Wallbox-Quellen bleiben erhalten:** Hast du die Quelle für Lademodus oder Status der Wallbox selbst gewählt, etwa über die Reparatur, konnte das Speichern der Optionen sie auf "auto" zurücksetzen. Das passierte, wenn die Box die Quelle beim Öffnen der Optionen nicht auflistete, zum Beispiel weil sie gerade nicht erreichbar war. Die gespeicherte Quelle bleibt jetzt in der Auswahl und wird beibehalten.
+- **Robuster gegen fehlerhafte Daten der Box:** Eine kaputte oder ungewöhnlich aufgebaute Nachricht konnte im WebSocket-Modus Home Assistant lange beschäftigen oder die Verbindung beenden. Jetzt verwirft die Integration solche Nachrichten. Bei der Enpal API lehnt sie zu große Nachrichten ab, bevor sie sie zwischenspeichert.
+- **Abgesicherte Prüfungen auf GitHub:** Die automatischen Prüfungen nutzen feste Versionen der GitHub Actions und nur die Rechte, die sie brauchen. An der Integration selbst ändert das nichts.
+
+## 📦 Aus b12
 
 Ergebnis des Code-Reviews, siebter Teil:
 
