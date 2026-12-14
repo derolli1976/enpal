@@ -173,8 +173,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_
 
         if mode_source or status_source:
             _LOGGER.info(
-                "[Enpal] Using native wallbox status from /deviceMessages "
-                "(mode=%s, status=%s)",
+                "[Enpal] Wallbox mode and status from the %s data (mode=%s, status=%s)",
+                data_source,
                 mode_source,
                 status_source,
             )

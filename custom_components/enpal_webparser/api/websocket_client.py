@@ -436,9 +436,13 @@ class EnpalWebSocketClient(EnpalApiClient):
                 if result_kind == 1:
                     _LOGGER.error("[Enpal WebSocket] Server error for invocation %s: %s", inv_id, result)
                 else:
+                    # The result can be a whole rendered page (~11 KB of HTML).
+                    text = repr(result)
+                    if len(text) > 200:
+                        text = f"{text[:200]}... ({len(text)} chars)"
                     _LOGGER.debug(
-                        "[Enpal WebSocket] Completion for invocation %s: kind=%s result=%r",
-                        inv_id, result_kind, result,
+                        "[Enpal WebSocket] Completion for invocation %s: kind=%s result=%s",
+                        inv_id, result_kind, text,
                     )
                 continue
 
