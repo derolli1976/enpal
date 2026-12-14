@@ -431,14 +431,33 @@ async def test_reauth_manual_key_reloads_once():
     flow.hass.config_entries.async_schedule_reload.assert_called_once_with("e1")
 
 
+def _options_flow(entry):
+    """Options flow as Home Assistant runs it: the entry comes from hass."""
+    from custom_components.enpal_webparser import config_flow
+
+    flow = config_flow.EnpalConfigFlow.async_get_options_flow(entry)
+    flow.hass = MagicMock()
+    flow.hass.config_entries.async_get_known_entry.side_effect = (
+        lambda entry_id: entry if entry_id == entry.entry_id else None)
+    flow.handler = entry.entry_id
+    return flow
+
+
+def test_options_flow_takes_the_entry_from_home_assistant():
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    flow = _options_flow(entry)
+    assert not hasattr(flow, "_config_entry")
+    assert flow.config_entry is entry
+
+
 def _options_flow_with_entry(changed: bool):
     from custom_components.enpal_webparser import config_flow
 
     entry = MagicMock()
     entry.entry_id = "e1"
     entry.data = {"use_options_flow": True, "psk": "00" * 32}
-    flow = config_flow.EnpalOptionsFlowHandler(entry)
-    flow.hass = MagicMock()
+    flow = _options_flow(entry)
     flow.hass.config_entries.async_update_entry.return_value = changed
     flow._pending_options = {"url": "http://192.168.1.50/deviceMessages",
                              "data_source": "enpal_api", "interval": 60}
@@ -897,10 +916,10 @@ async def test_options_fallback_keeps_other_options(monkeypatch):
 
     monkeypatch.setattr(config_flow, "detect_websocket_support", AsyncMock(return_value=True))
     entry = MagicMock()
+    entry.entry_id = "e1"
     entry.data = {"use_options_flow": True}
     entry.options = {"url": "http://192.168.1.50/deviceMessages", "data_source": "html"}
-    flow = config_flow.EnpalOptionsFlowHandler(entry)
-    flow.hass = MagicMock()
+    flow = _options_flow(entry)
     flow._pending_options = {"url": "http://192.168.1.50/deviceMessages",
                              "data_source": "enpal_api", "interval": 30}
     flow._api_auto_selected = True

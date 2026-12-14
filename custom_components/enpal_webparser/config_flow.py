@@ -826,14 +826,14 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        return EnpalOptionsFlowHandler(config_entry)
+        return EnpalOptionsFlowHandler()
 
 
 class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWithReload):
     """Options of the entry; Home Assistant reloads it when they change."""
 
-    def __init__(self, config_entry):
-        self._config_entry = config_entry
+    def __init__(self) -> None:
+        # The entry is self.config_entry, set by Home Assistant (not yet here).
         self._pending_options: dict[str, Any] = {}
 
     # -- Enpal API PSK ---------------------------------------------------
@@ -841,7 +841,7 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWi
     async def _async_api_psk_done(self, psk_hex: str, new_key: bool):
         # Store at once: after an enrolment or renewal the old key is invalid,
         # the key must not get lost if the dialog is closed now.
-        entry = self._config_entry
+        entry = self.config_entry
         if self.hass.config_entries.async_update_entry(
             entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
         ):
@@ -870,7 +870,7 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWi
             if not user_input.get("confirm"):
                 errors["confirm"] = "renew_not_confirmed"
             else:
-                runtime = entry_runtime(self._config_entry)
+                runtime = entry_runtime(self.config_entry)
                 client = runtime.api_client if runtime is not None else None
                 from .api.enpal_api_client import EnpalLocalApiClient
 
@@ -892,10 +892,10 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWi
 
     async def async_step_init(self, user_input=None):
         _LOGGER.info("[Enpal] OptionsFlow started")
-        config = get_default_config(dict(self._config_entry.options))
+        config = get_default_config(dict(self.config_entry.options))
         errors: dict[str, str] = {}
 
-        has_psk = bool(self._config_entry.data.get(CONF_PSK))
+        has_psk = bool(self.config_entry.data.get(CONF_PSK))
 
         if user_input:
             _LOGGER.debug("[Enpal] OptionsFlow input: %s", redact_options(user_input))
@@ -917,7 +917,7 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWi
         wallbox_sources = None
         if config.get("use_wallbox"):
             wallbox_sources = await get_wallbox_source_options(
-                self.hass, config["url"], self._config_entry.entry_id
+                self.hass, config["url"], self.config_entry.entry_id
             )
 
         # Detect firmware to warn before enabling WebSocket mode on old boxes.
@@ -931,7 +931,7 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWi
                 wallbox_sources,
                 offer_psk_actions=(
                     has_psk
-                    and self._config_entry.options.get("data_source") == DATA_SOURCE_ENPAL_API
+                    and self.config_entry.options.get("data_source") == DATA_SOURCE_ENPAL_API
                 ),
             ),
             errors=errors,
