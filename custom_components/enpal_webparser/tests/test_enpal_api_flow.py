@@ -859,6 +859,29 @@ async def test_wallbox_sources_ignore_other_clients(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_loaded_entry_offers_the_wallbox_sensors_of_its_coordinator(monkeypatch):
+    """Firmware 8.51 in WebSocket mode: /deviceMessages has no wallbox rows
+    over HTTP, the pushed values are in the coordinator."""
+    from custom_components.enpal_webparser import config_flow
+    from custom_components.enpal_webparser.runtime import EnpalRuntimeData
+
+    coordinator = SimpleNamespace(data=[
+        {"name": "Status Wallbox Connector 1", "group": "Wallbox"},
+        {"name": "Wallbox Mode Charge Connector 1", "group": "Wallbox"},
+        {"name": "Inverter: Power DC Total", "group": "Inverter"},
+    ])
+    hass = MagicMock()
+    hass.config_entries.async_get_entry.return_value = SimpleNamespace(
+        runtime_data=EnpalRuntimeData(platforms=["sensor"], coordinator=coordinator),
+        options={},
+    )
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda h: MagicMock(
+        get=MagicMock(side_effect=AssertionError("no HTTP for a loaded entry"))))
+    options = await config_flow.get_wallbox_source_options(hass, "http://x/deviceMessages", "e1")
+    assert set(options) == {"auto", "status_wallbox_connector_1", "wallbox_mode_charge_connector_1"}
+
+
+@pytest.mark.asyncio
 async def test_stored_wallbox_sources_stay_selectable_without_the_box(monkeypatch):
     """The box lists nothing while the form opens (unreachable).
 

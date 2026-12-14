@@ -379,17 +379,28 @@ async def get_wallbox_source_options(
 
     Returns a mapping of make_id key -> human readable label, always including an
     "auto" entry and the sources stored in the entry. Without the box (or on
-    older firmware without wallbox sensors) only those remain. An entry running
-    on the Enpal API takes the sensors from its client instead of /deviceMessages.
+    older firmware without wallbox sensors) only those remain.
+
+    A loaded entry lists the wallbox sensors it already has: from its Enpal
+    API client, otherwise from its coordinator, which also holds what the
+    WebSocket pushes (on firmware 8.51 /deviceMessages has no wallbox rows
+    over HTTP). Only an entry that is not loaded reads /deviceMessages.
     """
     options: dict[str, str] = {"auto": "Auto-detect (recommended)"}
     entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
     runtime = entry_runtime(entry) if entry is not None else None
     api_client = runtime.api_client if runtime is not None else None
+    coordinator = runtime.coordinator if runtime is not None else None
     from .api.enpal_api_client import EnpalLocalApiClient
 
     if isinstance(api_client, EnpalLocalApiClient):
-        for sensor in api_client.sensors():
+        sensors = api_client.sensors()
+    elif coordinator is not None and coordinator.data:
+        sensors = coordinator.data
+    else:
+        sensors = None
+    if sensors is not None:
+        for sensor in sensors:
             name = sensor.get("name", "")
             key = make_id(name)
             if key and sensor.get("group") == "Wallbox":
