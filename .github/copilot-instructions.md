@@ -150,7 +150,7 @@ _LOGGER.info("[Enpal] Your message: %s", variable)  # Always prefix with [Enpal]
 ### Home Assistant Integration
 - **Config Flow**: Multi-step UI-only configuration (no YAML)
   - Step 1: Choose between auto-discovery and manual setup
-  - Step 2 (discovery): Scan local network subnets for Enpal boxes, present found devices
+  - Step 2 (discovery): Scan local network subnets for Enpal boxes as a progress task (`async_show_progress`; the full scan stops at the first box), then `discovery_result` presents found devices
   - Step 2 (manual): Enter URL manually
   - Step 3: Configure interval, data source, and wallbox
 - **Network Discovery**: Takes the 192.168.x.x networks of Home Assistant's network adapters, scans the hosts for the box (start page, `/deviceMessages`, PSK status endpoint), max 1024 hosts safety limit

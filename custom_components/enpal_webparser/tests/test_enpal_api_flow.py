@@ -493,6 +493,7 @@ def _config_flow():
     flow.context = {"source": "user"}
     flow.flow_id = "f1"
     flow.handler = "enpal_webparser"
+    flow.hass.async_create_task = lambda coro, *args, **kwargs: asyncio.create_task(coro)
     return flow
 
 
@@ -501,8 +502,7 @@ def _config_flow():
 async def test_discovery_manual_choice_opens_url_entry(choice):
     flow = _config_flow()
     flow._discovered_devices = ["http://192.168.1.50/deviceMessages"]
-    flow._discovery_done = True
-    result = await flow.async_step_discovery({"discovered_device": choice})
+    result = await flow.async_step_discovery_result({"discovered_device": choice})
     assert result["step_id"] == "manual"
     assert not result.get("errors")
 
@@ -518,8 +518,7 @@ async def test_choice_lists_use_translation_keys():
     assert selector.config["translation_key"] == "setup_mode"
 
     flow._discovered_devices = ["http://192.168.1.50/deviceMessages"]
-    flow._discovery_done = True
-    result = await flow.async_step_discovery()
+    result = await flow.async_step_discovery_result()
     selector = result["data_schema"].schema[next(iter(result["data_schema"].schema))]
     assert selector.config["translation_key"] == "discovered_device"
     assert [o["value"] for o in selector.config["options"]] == [
@@ -551,25 +550,84 @@ async def test_wallbox_sources_from_api_client_without_http():
                             "wallbox_mode_charge_connector_1", "mode_picked_earlier"}
 
 
+async def _run_discovery(flow):
+    """Progress view, scan task, progress done: the steps Home Assistant runs."""
+    result = await flow.async_step_discovery()
+    assert result["type"] == "progress" and result["progress_action"] == "discovery"
+    await asyncio.wait([flow._discovery_task])
+    result = await flow.async_step_discovery()
+    assert result["type"] == "progress_done"
+    assert result["step_id"] == "discovery_result"
+    return await flow.async_step_discovery_result()
+
+
 @pytest.mark.asyncio
-async def test_discovery_runs_only_once_per_flow(monkeypatch):
+async def test_discovery_runs_as_progress_task_once_per_flow(monkeypatch):
     from custom_components.enpal_webparser import config_flow
 
     calls = []
 
-    async def _scan(hass):
-        calls.append(1)
+    async def _scan(hass, **kwargs):
+        calls.append(kwargs)
         return []
 
     monkeypatch.setattr(config_flow, "quick_discover_enpal_devices", _scan)
     monkeypatch.setattr(config_flow, "discover_enpal_devices", _scan)
     flow = _config_flow()
-    result = await flow.async_step_discovery()
+    result = await _run_discovery(flow)
+    assert result["step_id"] == "discovery_result"
     assert result["errors"] == {"base": "no_devices_found"}
-    assert len(calls) == 2  # quick scan + full scan
-    result = await flow.async_step_discovery({"discovered_device": "manual"})
+    # quick scan, then the full scan that stops at the first box
+    assert calls == [{}, {"stop_after_first": True}]
+    result = await flow.async_step_discovery_result({"discovered_device": "manual"})
     assert result["step_id"] == "manual"
     assert len(calls) == 2  # no new scan on submit
+
+
+@pytest.mark.asyncio
+async def test_discovery_lists_the_found_box(monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    async def _quick(hass):
+        return ["http://192.168.2.70/"]
+
+    monkeypatch.setattr(config_flow, "quick_discover_enpal_devices", _quick)
+    flow = _config_flow()
+    result = await _run_discovery(flow)
+    assert result["description_placeholders"] == {"discovered_count": "1"}
+    selector = result["data_schema"].schema[next(iter(result["data_schema"].schema))]
+    assert [o["value"] for o in selector.config["options"]] == ["http://192.168.2.70/", "manual"]
+
+
+@pytest.mark.asyncio
+async def test_failing_discovery_offers_manual_entry(monkeypatch, caplog):
+    from custom_components.enpal_webparser import config_flow
+
+    async def _boom(hass):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(config_flow, "quick_discover_enpal_devices", _boom)
+    flow = _config_flow()
+    result = await _run_discovery(flow)
+    assert result["errors"] == {"base": "no_devices_found"}
+    assert "Discovery failed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_closing_the_dialog_cancels_the_scan(monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    async def _slow(hass):
+        await asyncio.sleep(10)
+        return []
+
+    monkeypatch.setattr(config_flow, "quick_discover_enpal_devices", _slow)
+    flow = _config_flow()
+    await flow.async_step_discovery()
+    task = flow._discovery_task
+    flow.async_remove()
+    with pytest.raises(asyncio.CancelledError):
+        await task
 
 
 def test_wallbox_source_selector_translates_auto_only():

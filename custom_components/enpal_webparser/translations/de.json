@@ -3,12 +3,15 @@
     "step": {
       "user": {
         "title": "Enpal Solar Integration einrichten",
-        "description": "Wähle, wie du deine Enpal Box einrichten möchtest.\n\nHinweis: Die automatische Erkennung durchsucht dein Netzwerk und kann 1–2 Minuten dauern.",
+        "description": "Wähle, wie du deine Enpal Box einrichten möchtest.\n\nHinweis: Die automatische Erkennung durchsucht dein Netzwerk und kann 1 bis 2 Minuten dauern.",
         "data": {
           "setup_mode": "Einrichtungsmethode"
         }
       },
       "discovery": {
+        "title": "Enpal Box suchen"
+      },
+      "discovery_result": {
         "title": "Gefundene Enpal-Geräte",
         "description": "{discovered_count} Gerät(e) in deinem Netzwerk gefunden. Wähle deine Enpal Box aus:",
         "data": {
@@ -68,7 +71,8 @@
       }
     },
     "progress": {
-      "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten)."
+      "api_psk_wait": "Warte auf die Enpal Box unter {host}. Nach dem Einschalten dauert es eine Weile, bis sie antwortet und das Einrichtungsfenster offen ist (bis zu 1,5 Minuten).",
+      "discovery": "Suche die Enpal Box in deinem Netzwerk. Das dauert bis zu 2 Minuten."
     },
     "error": {
       "invalid_format": "Ungültige URL - sie muss mit http:// beginnen und eine gültige IP-Adresse oder Host enthalten.",

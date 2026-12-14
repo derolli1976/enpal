@@ -17,6 +17,7 @@
 # See README.md for setup and usage instructions.
 #
 
+import asyncio
 import logging
 import re
 from typing import Any, cast
@@ -559,8 +560,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         """Initialize the config flow."""
         super().__init__()
         self._discovered_devices = []
-        self._discovery_running = False
-        self._discovery_done = False
+        self._discovery_task: asyncio.Task | None = None
         self._pending_options: dict[str, Any] | None = None
         self._reload_on_remove: str | None = None
 
@@ -646,6 +646,8 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         if self._reload_on_remove:
             self.hass.config_entries.async_schedule_reload(self._reload_on_remove)
             self._reload_on_remove = None
+        if self._discovery_task is not None and not self._discovery_task.done():
+            self._discovery_task.cancel()
 
     async def async_step_user(self, user_input=None):
         """Handle the initial step - choose between manual and auto-discovery."""
@@ -667,27 +669,42 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         )
 
     async def async_step_discovery(self, user_input=None):
-        """Handle the discovery step."""
-        _LOGGER.info("[Enpal] Starting discovery step")
-        
-        # Scan once per flow; submitting the result must not start it again
-        # (an empty result used to re-run the full scan on every submit).
-        if not self._discovery_done and not self._discovery_running:
-            # First time - show progress and start discovery
-            self._discovery_running = True
-            
-            # Try quick discovery first
-            _LOGGER.info("[Enpal] Starting quick discovery")
-            self._discovered_devices = await quick_discover_enpal_devices(self.hass)
-            
-            # If quick discovery found nothing, try full scan
-            if not self._discovered_devices:
-                _LOGGER.info("[Enpal] Quick discovery found nothing, starting full scan")
-                self._discovered_devices = await discover_enpal_devices(self.hass)
-            
-            self._discovery_running = False
-            self._discovery_done = True
-        
+        """Search the network with a progress view.
+
+        The scan takes up to a minute or two on a /23 network. It runs as a
+        progress task: inside the request of the dialog it outlived proxies
+        and the frontend, which cancelled it without any message. Home
+        Assistant calls this step again once the task is done.
+        """
+        task = self._discovery_task
+        if task is None:
+            _LOGGER.info("[Enpal] Starting discovery step")
+            task = self._discovery_task = self.hass.async_create_task(self._async_discover())
+        if not task.done():
+            return self.async_show_progress(
+                step_id="discovery",
+                progress_action="discovery",
+                progress_task=task,
+            )
+        try:
+            self._discovered_devices = task.result()
+        except Exception:  # noqa: BLE001 - the user can still enter the address
+            _LOGGER.exception("[Enpal] Discovery failed")
+            self._discovered_devices = []
+        return self.async_show_progress_done(next_step_id="discovery_result")
+
+    async def _async_discover(self) -> list[str]:
+        """Quick scan of common addresses, then the full scan."""
+        _LOGGER.info("[Enpal] Starting quick discovery")
+        found = await quick_discover_enpal_devices(self.hass)
+        if not found:
+            _LOGGER.info("[Enpal] Quick discovery found nothing, starting full scan")
+            # Only one Enpal Box per Home Assistant: stop at the first one.
+            found = await discover_enpal_devices(self.hass, stop_after_first=True)
+        return found
+
+    async def async_step_discovery_result(self, user_input=None):
+        """Pick the found box or go on with manual entry."""
         if user_input is not None:
             selected_url = user_input.get("discovered_device")
             
@@ -704,7 +721,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             _LOGGER.warning("[Enpal] No Enpal devices discovered")
             
             return self.async_show_form(
-                step_id="discovery",
+                step_id="discovery_result",
                 data_schema=vol.Schema({
                     vol.Required("discovered_device"): list_selector(
                         [MANUAL_CHOICE], "discovered_device"
@@ -721,7 +738,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         device_options.append({"value": MANUAL_CHOICE, "label": MANUAL_CHOICE})
 
         return self.async_show_form(
-            step_id="discovery",
+            step_id="discovery_result",
             data_schema=vol.Schema({
                 vol.Required("discovered_device"): list_selector(
                     device_options, "discovered_device"

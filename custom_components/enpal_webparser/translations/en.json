@@ -9,6 +9,9 @@
         }
       },
       "discovery": {
+        "title": "Search for the Enpal Box"
+      },
+      "discovery_result": {
         "title": "Discovered Enpal Devices",
         "description": "Found {discovered_count} device(s) on your network. Select your device:",
         "data": {
@@ -68,7 +71,8 @@
       }
     },
     "progress": {
-      "api_psk_wait": "Waiting for the Enpal Box at {host}. After switching on it takes a while until it answers and the setup window is open (up to 1.5 minutes)."
+      "api_psk_wait": "Waiting for the Enpal Box at {host}. After switching on it takes a while until it answers and the setup window is open (up to 1.5 minutes).",
+      "discovery": "Searching your network for the Enpal Box. This takes up to 2 minutes."
     },
     "error": {
       "invalid_format": "Invalid URL - it must start with http:// and contain a valid IP address or hostname.",
