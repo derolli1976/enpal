@@ -452,8 +452,6 @@ def test_options_flow_takes_the_entry_from_home_assistant():
 
 
 def _options_flow_with_entry(changed: bool):
-    from custom_components.enpal_webparser import config_flow
-
     entry = MagicMock()
     entry.entry_id = "e1"
     entry.data = {"use_options_flow": True, "psk": "00" * 32}
