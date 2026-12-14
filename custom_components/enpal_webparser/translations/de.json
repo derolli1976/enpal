@@ -86,7 +86,8 @@
       "psk_auth_failed": "Die Enpal Box hat den Schlüssel abgelehnt. Prüfe den Schlüssel oder hole einen neuen.",
       "session_limit": "Die Enpal Box bedient bereits die maximale Anzahl an Verbindungen. Beende andere Programme, die die Enpal API nutzen (z. B. evcc oder ioBroker), oder versuche es später erneut.",
       "api_protocol_error": "Unerwartete Antwort der Enpal API. Details stehen im Log.",
-      "invalid_psk_format": "Der Schlüssel muss aus genau 64 Hex-Zeichen (0-9, a-f) bestehen."
+      "invalid_psk_format": "Der Schlüssel muss aus genau 64 Hex-Zeichen (0-9, a-f) bestehen.",
+      "ipv6_without_brackets": "Gib die IPv4-Adresse der Enpal Box ein, z. B. 192.168.1.50. Eine IPv6-Adresse geht nur als URL mit eckigen Klammern: http://[Adresse]"
     },
     "abort": {
       "already_configured": "Dieses Gerät ist bereits konfiguriert",
@@ -170,7 +171,8 @@
       "invalid_psk_format": "Der Schlüssel muss aus genau 64 Hex-Zeichen (0-9, a-f) bestehen.",
       "renew_not_confirmed": "Bestätige bitte die Erneuerung.",
       "renew_needs_connection": "Die Integration ist gerade nicht mit der Enpal API verbunden. Zum Erneuern ist eine funktionierende Verbindung nötig.",
-      "renew_failed": "Die Enpal Box konnte den Schlüssel nicht erneuern; der bisherige Schlüssel bleibt gültig."
+      "renew_failed": "Die Enpal Box konnte den Schlüssel nicht erneuern; der bisherige Schlüssel bleibt gültig.",
+      "ipv6_without_brackets": "Gib die IPv4-Adresse der Enpal Box ein, z. B. 192.168.1.50. Eine IPv6-Adresse geht nur als URL mit eckigen Klammern: http://[Adresse]"
     }
   },
   "device": {

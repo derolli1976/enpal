@@ -1219,3 +1219,39 @@ async def test_configure_step_shows_the_plain_address(monkeypatch):
     result = await flow.async_step_configure({"url": "192.168.1.50"})
     assert result["step_id"] == "configure"
     assert result["description_placeholders"]["url"] == "192.168.1.50"
+
+
+@pytest.mark.parametrize("typed", ["fd00::20e:c6ff:fe06:14d3", "fd00::1/", "::1"])
+def test_bare_ipv6_is_rejected(typed):
+    """Issue #221: urlparse read "fd00" as host of http://fd00::.../."""
+    from custom_components.enpal_webparser.config_flow import sanitize_url
+
+    assert sanitize_url(typed)[1] == "ipv6_without_brackets"
+
+
+@pytest.mark.parametrize("typed, expected", [
+    ("http://[fd00::20e:c6ff:fe06:14d3]/deviceMessages",
+     "http://[fd00::20e:c6ff:fe06:14d3]/deviceMessages"),
+    ("[fd00::1]", "http://[fd00::1]/deviceMessages"),
+])
+def test_ipv6_in_brackets_stays_accepted(typed, expected):
+    from custom_components.enpal_webparser.config_flow import display_address, sanitize_url
+
+    assert sanitize_url(typed) == (expected, None)
+    # The options show the stored address; saving it again keeps it.
+    assert sanitize_url(display_address(expected)) == (expected, None)
+
+
+@pytest.mark.parametrize("url", ["http://fd00::20e:c6ff:fe06:14d3/deviceMessages",
+                                 "http://192.168.1.50:abc/deviceMessages"])
+def test_url_with_unreadable_port_is_invalid(url):
+    from custom_components.enpal_webparser.config_flow import is_valid_enpal_url_format
+
+    assert is_valid_enpal_url_format(url) is False
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_ipv6_error_is_translated(lang):
+    data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+    for section in ("config", "options"):
+        assert "[" in data[section]["error"]["ipv6_without_brackets"]
