@@ -1142,3 +1142,40 @@ async def test_box_probes_run_at_the_same_time(monkeypatch):
     result = await config_flow.detect_box_interfaces(MagicMock(), "http://192.168.2.99/deviceMessages")
     assert result == (False, False)
     assert loop.time() - start < 0.6
+
+
+def test_influx_token_is_masked_and_never_sent_to_the_form():
+    """F10: the stored token is no default of the form field."""
+    from homeassistant.helpers.selector import TextSelector
+
+    from custom_components.enpal_webparser.config_flow import get_form_schema
+
+    secret = "t0ken-that-must-not-leave"
+    schema = get_form_schema({"url": "http://192.168.1.50/deviceMessages", "interval": 60,
+                              "use_wallbox": False, "data_source": "influxdb",
+                              "influx_token": secret})
+    field = next(k for k in schema.schema if k == "influx_token")
+    assert isinstance(schema.schema[field], TextSelector)
+    assert schema.schema[field].config["type"] == "password"
+    assert secret not in repr(field.default)
+
+
+@pytest.mark.asyncio
+async def test_empty_influx_token_keeps_the_stored_one(monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    seen = {}
+
+    async def _validate(hass, url, user_input):
+        seen["token"] = user_input["influx_token"]
+        return None
+
+    monkeypatch.setattr(config_flow, "validate_enpal_url", AsyncMock(return_value=True))
+    monkeypatch.setattr(config_flow, "validate_influx_settings", _validate)
+    result, errors = await config_flow.process_user_input(
+        MagicMock(), {"url": "http://192.168.1.50/deviceMessages", "interval": 60,
+                      "data_source": "influxdb", "influx_token": ""},
+        stored={"influx_token": "stored-token"})
+    assert errors == {}
+    assert seen["token"] == "stored-token"
+    assert result["influx_token"] == "stored-token"

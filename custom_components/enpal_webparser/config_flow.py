@@ -33,6 +33,9 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from .api.enpal_api_client import EnpalApiError, host_from_url
@@ -90,6 +93,9 @@ def list_selector(options: list, translation_key: str) -> SelectSelector:
             mode=SelectSelectorMode.LIST,
         )
     )
+
+# Masked input; the stored token is never sent to the form as its default.
+TOKEN_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 
 # Option keys whose values must never reach the log.
 _SECRET_OPTION_KEYS = {"influx_token", CONF_PSK, "api_psk"}
@@ -238,9 +244,8 @@ def get_configure_step_schema(config: dict[str, Any]) -> vol.Schema:
         ),
     }
     if config.get("data_source") == "influxdb" or config.get("influx_token"):
-        schema[vol.Optional(
-            "influx_token", default=cast(Any, config.get("influx_token", ""))
-        )] = str
+        # Empty keeps the stored token (process_user_input).
+        schema[vol.Optional("influx_token")] = TOKEN_SELECTOR
         schema[vol.Optional(
             "influx_org", default=cast(Any, config.get("influx_org", "enpal"))
         )] = str
@@ -472,9 +477,8 @@ def get_form_schema(
     # (or already configured). Token and organisation are provided by Enpal on
     # request; the bucket is "solar" on all known boxes.
     if config.get("data_source") == "influxdb" or config.get("influx_token"):
-        schema[vol.Optional(
-            "influx_token", default=cast(Any, config.get("influx_token", ""))
-        )] = str
+        # Empty keeps the stored token (process_user_input).
+        schema[vol.Optional("influx_token")] = TOKEN_SELECTOR
         schema[vol.Optional(
             "influx_org", default=cast(Any, config.get("influx_org", "enpal"))
         )] = str
@@ -519,6 +523,9 @@ async def process_user_input(
     """
     stored = stored or {}
     errors: dict[str, str] = {}
+    if not (user_input.get("influx_token") or "").strip() and stored.get("influx_token"):
+        # The form never shows the stored token: an empty field keeps it.
+        user_input = {**user_input, "influx_token": stored["influx_token"]}
     url_input = user_input["url"]
     url_checked, error = sanitize_url(url_input)
 

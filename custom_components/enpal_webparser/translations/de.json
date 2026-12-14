@@ -114,6 +114,9 @@
           "influx_bucket": "InfluxDB-Bucket (Standard: solar)",
           "api_psk_action": "Schlüssel der Enpal API (nur für die Datenquelle Enpal API)",
           "data_source": "Datenquelle"
+        },
+        "data_description": {
+          "influx_token": "Leer lassen, um den gespeicherten Token zu behalten. Der Token wird nicht angezeigt."
         }
       },
       "api_psk": {
