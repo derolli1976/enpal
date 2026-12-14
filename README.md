@@ -2,7 +2,7 @@
   <img src="https://raw.githubusercontent.com/derolli1976/enpal/main/brands/enpal_webparser/logo.png" alt="Enpal Solar Logo" width="250"/>
 </p>
 
-# Enpal Solar – Home Assistant Integration
+# Enpal Solar für Home Assistant
 
 [![marketplace_badge](https://img.shields.io/badge/Marketplace-Default-41BDF5.svg)](https://github.com/hacs/integration)
 [![Marketplace installs](https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=integration%20usage&suffix=%20installs&cacheSeconds=15600&url=https://analytics.home-assistant.io/custom_integrations.json&query=$.enpal_webparser.total)](https://github.com/derolli1976/enpal)
@@ -91,8 +91,8 @@ Das alte [Enpal Wallbox Add-on](https://github.com/derolli1976/enpal-wallbox-add
 
 | Eintrag | Sensor |
 |---|---|
-| Netzbezug | `sensor.inverter_grid_import_power_total_calculated` |
-| Netzeinspeisung | `sensor.inverter_power_grid_export_calculated` |
+| Netzbezug | `sensor.inverter_energy_grid_import_lifetime` |
+| Netzeinspeisung | `sensor.inverter_energy_grid_export_lifetime` |
 | Solarproduktion | `sensor.inverter_energy_production_total_lifetime` |
 | Batterie laden | `sensor.battery_energy_charge_lifetime` |
 | Batterie entladen | `sensor.battery_energy_discharge_lifetime` |
