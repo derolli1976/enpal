@@ -207,6 +207,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_
                 wallbox_coordinator = DataUpdateCoordinator(
                     hass,
                     logger=_LOGGER,
+                    config_entry=entry,
                     name="Wallbox Status",
                     update_method=async_wallbox_update,
                     update_interval=timedelta(seconds=interval),

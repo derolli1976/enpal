@@ -196,6 +196,7 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: EnpalConfigEntry
     coordinator = DataUpdateCoordinator(
         hass,
         logger=_LOGGER,
+        config_entry=entry,
         name="Enpal Box",
         update_method=async_update_data,
         update_interval=timedelta(seconds=interval),
