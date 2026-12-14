@@ -33,8 +33,10 @@ PSK_LENGTH = 32
 # 16 of which are taken by the authentication tag.
 MAX_PLAINTEXT = 65519
 # Largest WebSocket message: one Noise message. aiohttp rejects bigger
-# frames before buffering them (its default would be 4 MiB).
+# frames before buffering them (its default would be 4 MiB). It already
+# rejects a message whose size reaches max_msg_size, hence the + 1.
 MAX_NOISE_MESSAGE = 65535
+_WS_MAX_MSG_SIZE = MAX_NOISE_MESSAGE + 1
 # Upper bound of the enrolment window in seconds.
 MAX_ENROL_WINDOW = 600
 # WebSocket close code of the box for a handshake with a wrong PSK.
@@ -235,7 +237,7 @@ async def enrol(session: aiohttp.ClientSession, host: str, timeout: float = 15) 
     try:
         async with asyncio.timeout(timeout):
             ws = await session.ws_connect(
-                url, autoping=True, max_msg_size=MAX_NOISE_MESSAGE)
+                url, autoping=True, max_msg_size=_WS_MAX_MSG_SIZE)
     except aiohttp.WSServerHandshakeError as err:
         if err.status in (403, 404, 410):
             raise EnrolmentClosed(f"enrolment endpoint answered HTTP {err.status}") from err
@@ -359,7 +361,7 @@ async def open_session(
     try:
         async with asyncio.timeout(timeout):
             ws = await session.ws_connect(
-                url, heartbeat=heartbeat, autoping=True, max_msg_size=MAX_NOISE_MESSAGE)
+                url, heartbeat=heartbeat, autoping=True, max_msg_size=_WS_MAX_MSG_SIZE)
     except aiohttp.WSServerHandshakeError as err:
         if err.status == 404:
             raise await _session_not_found(session, host, timeout) from err

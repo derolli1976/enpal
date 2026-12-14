@@ -12,6 +12,7 @@
 
 import asyncio
 import contextlib
+import json
 import os
 import time
 
@@ -190,15 +191,39 @@ async def test_each_enrolment_creates_a_new_psk():
         await channel.close()
 
 
+async def _server_side(box):
+    """The mock's end of the session; it registers right after the handshake."""
+    for _ in range(100):
+        if box.sessions:
+            return next(iter(box.sessions))
+        await asyncio.sleep(0.01)
+    raise AssertionError("the mock registered no session")
+
+
 @pytest.mark.asyncio
 async def test_message_longer_than_one_noise_message_ends_the_session():
     """Refused by aiohttp before it is buffered (its default allows 4 MiB)."""
     async with MockEnpalBox(psk=PSK) as box, aiohttp.ClientSession() as session:
         channel = await open_session(session, box.host, PSK, timeout=2)
-        server_side = next(iter(box.sessions))
-        await server_side.ws.send_bytes(bytes(70_000))
+        await (await _server_side(box)).ws.send_bytes(bytes(70_000))
         with pytest.raises(CannotConnect):
             await asyncio.wait_for(channel.receive(), timeout=5)
+        await channel.close()
+
+
+@pytest.mark.asyncio
+async def test_full_size_noise_message_is_accepted():
+    """65519 bytes of plaintext plus the tag: exactly one Noise message."""
+    from custom_components.enpal_webparser.api.enpal_api_session import MAX_PLAINTEXT
+
+    # The mock encodes with json.dumps defaults (", " and ": ").
+    message = {"type": "pad", "data": ""}
+    message["data"] = "a" * (MAX_PLAINTEXT - len(json.dumps(message).encode("utf-8")))
+    assert len(json.dumps(message).encode("utf-8")) == MAX_PLAINTEXT
+    async with MockEnpalBox(psk=PSK) as box, aiohttp.ClientSession() as session:
+        channel = await open_session(session, box.host, PSK, timeout=2)
+        await (await _server_side(box)).send(message)
+        assert await asyncio.wait_for(channel.receive(), timeout=5) == message
         await channel.close()
 
 
