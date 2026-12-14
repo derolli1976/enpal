@@ -2,9 +2,9 @@
 
 Mit 4.0.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware in der nächsten Zeit nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
 
-Außerdem ist die Integration gründlich überarbeitet. Dabei entfallen einige alte Funktionen, etwa die Auswahl der Sensorgruppen und das Wallbox Add-on, und die Entitäten heißen jetzt nach dem Standard von Home Assistant. Deshalb ist 4.0.0 eine neue Hauptversion; was sich ändert, steht unter Kompatibilität.
+Außerdem ist die Integration gründlich überarbeitet. Dabei entfallen einige alte Funktionen, etwa die Auswahl der Sensorgruppen und das Wallbox Add-on, und die Entitäten heißen jetzt nach dem Standard von Home Assistant. Die Integration braucht Home Assistant 2026.10 oder neuer. Deshalb ist 4.0.0 eine neue Hauptversion; was sich ändert, steht unter Kompatibilität.
 
-Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b11 zusammen.
+Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b12 zusammen.
 
 ---
 
@@ -73,7 +73,7 @@ _Wird nach Abschluss der Tests ergänzt._
 - Die Abhängigkeit `psutil` entfällt.
 - Nicht mehr genutzte Optionen werden beim ersten Start aus der Konfiguration entfernt.
 - Bestehende Einträge behalten ihre Datenquelle. WebSocket, HTML und InfluxDB funktionieren weiter. Die Enpal API wird nur angeboten.
-- **Neue Mindestversion: Home Assistant 2024.8.0** (benötigt für die Fortschrittsanzeige beim Abrufen eines neuen Schlüssels).
+- **Neue Mindestversion: Home Assistant 2026.10.0.** Mit einer älteren Version bietet HACS das Update nicht an, deine installierte Version läuft weiter.
 
 ## ❤️ Unterstützung
 

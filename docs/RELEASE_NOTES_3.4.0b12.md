@@ -1,14 +1,22 @@
-# 3.4.0b11 - Beta: Enpal API als neue Datenquelle
+# 3.4.0b12 - Beta: Enpal API als neue Datenquelle
 
-Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b10.
+Diese Beta unterstützt die neue offizielle lokale Schnittstelle von Enpal als Datenquelle **"Enpal API"**. Sie wird bald die Standardschnittstelle der Enpal Box. Deshalb kommt sie jetzt überall zuerst: bei der automatischen Erkennung, in der Auswahl der Datenquelle und mit einem Hinweis unter Reparaturen, sobald die Firmware sie anbietet. WebSocket-, HTML- und InfluxDB-Modus funktionieren weiter wie bisher. Die Release Notes fassen alle Änderungen seit 3.3.0 zusammen, auch die aus 3.4.0b1 bis 3.4.0b11.
 
 > ⚠️ **Voraussetzung:** Die Enpal Box braucht eine Firmware, die die Schnittstelle bereits anbietet. Auf älterer Firmware bleibt alles beim Alten: Die automatische Erkennung wählt dann WebSocket oder HTML, und es erscheint kein Hinweis.
 
-> ⚠️ **Neue Mindestversion: Home Assistant 2024.8.0.**
+> ⚠️ **Neue Mindestversion: Home Assistant 2026.10.0.**
 
 ---
 
-## 🆕 Neu in b11
+## 🆕 Neu in b12
+
+Ergebnis des Code-Reviews, siebter Teil:
+
+- **Neue Mindestversion: Home Assistant 2026.10.0.** Die Integration nutzt jetzt Funktionen neuerer Versionen von Home Assistant. Mit einer älteren Version bietet HACS das Update nicht an, deine installierte Version läuft weiter. Die bisher angegebene Mindestversion 2024.8 stimmte ohnehin nicht: Die Neu-Authentifizierung der Enpal API brauchte mindestens 2024.11.
+- **Neu laden:** Nach geänderten Optionen lädt Home Assistant die Integration jetzt selbst neu. Nach einem neuen Schlüssel, einer Reparatur oder einer Neu-Authentifizierung lädt die Integration wie bisher einmal neu. Für dich ändert sich dabei nichts.
+- **Aufgeräumt:** Code, den nur ältere Versionen von Home Assistant brauchten, ist entfernt.
+
+## 📦 Aus b11
 
 Ergebnis des Code-Reviews, sechster Teil:
 
@@ -159,7 +167,7 @@ Jeder Schlüssel wird vor dem Speichern mit einer Testverbindung geprüft.
 - WebSocket-, HTML- und InfluxDB-Modus sonst unverändert. Bestehende Einträge behalten ihre Datenquelle, die Umstellung auf die Enpal API wird nur angeboten.
 - "Automatisch erkennen" wählt jetzt die Enpal API, wenn die Box sie anbietet
 - Neue Abhängigkeit: `noiseprotocol==0.3.1` (wird von Home Assistant automatisch installiert)
-- **Neue Mindestversion: Home Assistant 2024.8.0** (für die Fortschrittsanzeige beim Schlüsselabruf)
+- **Neue Mindestversion: Home Assistant 2026.10.0.** Mit einer älteren Version bietet HACS das Update nicht an.
 - Enthält alle Änderungen aus 3.3.0
 
 ## ❤️ Unterstützung
