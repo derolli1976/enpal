@@ -1106,3 +1106,27 @@ def test_invalid_addresses_are_rejected(typed):
     from custom_components.enpal_webparser.config_flow import sanitize_url
 
     assert sanitize_url(typed)[1] == "invalid_format"
+
+
+@pytest.mark.asyncio
+async def test_box_probes_run_at_the_same_time(monkeypatch):
+    """An unreachable address must not add up three timeouts (F2)."""
+    from custom_components.enpal_webparser import config_flow
+    from custom_components.enpal_webparser.api import enpal_api_client
+
+    async def _slow_page(session, url, timeout=30):
+        await asyncio.sleep(0.3)
+        return None
+
+    async def _slow_api(session, host, timeout=10):
+        await asyncio.sleep(0.3)
+        raise enpal_api_client.CannotConnect("down")
+
+    monkeypatch.setattr(config_flow, "_fetch_html", _slow_page)
+    monkeypatch.setattr(enpal_api_client, "psk_status", _slow_api)
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda hass: None)
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    result = await config_flow.detect_box_interfaces(MagicMock(), "http://192.168.2.99/deviceMessages")
+    assert result == (False, False)
+    assert loop.time() - start < 0.6

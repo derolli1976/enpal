@@ -23,6 +23,7 @@ import re
 from typing import Any, cast
 from urllib.parse import urlparse
 
+import aiohttp
 import voluptuous as vol
 
 from homeassistant import config_entries
@@ -127,9 +128,16 @@ def sanitize_url(raw_url: str) -> tuple[str, str | None]:
     return url, None
 
 
+# Seconds to open a connection. A box that is not there fails fast, a
+# slow page of a box that answers still gets the full timeout.
+CONNECT_TIMEOUT = 5
+
+
 async def _fetch_html(session, url: str, timeout: int = 30) -> str | None:
     try:
-        async with session.get(url, timeout=timeout) as response:
+        async with session.get(
+            url, timeout=aiohttp.ClientTimeout(total=timeout, connect=CONNECT_TIMEOUT)
+        ) as response:
             if response.status != 200:
                 _LOGGER.debug("[Enpal] %s answered HTTP %s", url, response.status)
                 return None
@@ -146,19 +154,30 @@ async def detect_box_interfaces(hass, url: str) -> tuple[bool, bool]:
     deviceMessages page as fallback for older firmware. The Enpal API is only
     probed when there is no web interface.
     """
-    session = async_get_clientsession(hass)
-    base = box_base_url(url)
-    for page in (f"{base}/", f"{base}/deviceMessages"):
-        if is_enpal_web_page(await _fetch_html(session, page)):
-            _LOGGER.info("[Enpal] Enpal Box web interface found at %s", page)
-            return True, False
-
     from .api.enpal_api_client import psk_status
 
-    try:
-        await psk_status(session, host_from_url(url), timeout=10)
-    except (EnpalApiError, ValueError) as err:
-        _LOGGER.debug("[Enpal] Enpal API status endpoint not available: %s", err)
+    session = async_get_clientsession(hass)
+    base = box_base_url(url)
+    pages = (f"{base}/", f"{base}/deviceMessages")
+
+    async def _api_answers() -> bool:
+        try:
+            await psk_status(session, host_from_url(url), timeout=10)
+        except (EnpalApiError, ValueError) as err:
+            _LOGGER.debug("[Enpal] Enpal API status endpoint not available: %s", err)
+            return False
+        return True
+
+    # All probes at once: one after the other an unreachable address took
+    # about a minute until the dialog showed the error.
+    *htmls, api = await asyncio.gather(
+        *(_fetch_html(session, page) for page in pages), _api_answers()
+    )
+    for page, html in zip(pages, htmls):
+        if is_enpal_web_page(html):
+            _LOGGER.info("[Enpal] Enpal Box web interface found at %s", page)
+            return True, False
+    if not api:
         return False, False
     _LOGGER.info("[Enpal] No deviceMessages page, but the Enpal API answers at %s", url)
     return False, True
