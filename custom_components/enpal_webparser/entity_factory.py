@@ -23,7 +23,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Coor
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from .counter_guard import CONFIRM_SECONDS, CounterJumpGuard
-from .devices import EnpalDeviceEntity
+from .devices import SUB_DEVICE_GROUPS, EnpalDeviceEntity, legacy_entity_id
 from .last_known_data import STALE_KEY
 from .utils import make_id
 from .wallbox_api import WALLBOX_STATUS_UNIQUE_ID, wallbox_sensor_entity_id
@@ -63,6 +63,22 @@ def _display_name(name: str, group: str) -> str:
     return f"{group}: {label}" if label else name
 
 
+def _entity_name(display_name: str, group: str) -> str:
+    """Entity name without the device, which Home Assistant puts in front.
+
+    On a sub-device the group is the device: "Inverter: Power DC Total" on
+    the inverter becomes "Power DC Total". Groups on the Enpal Box itself
+    (Site Data, IoTEdgeDevice) keep their prefix, the device name does not
+    say it.
+    """
+    prefix = f"{group.lower()}:"
+    if group in SUB_DEVICE_GROUPS and display_name.lower().startswith(prefix):
+        label = display_name[len(prefix):].strip()
+        if label:
+            return label
+    return display_name
+
+
 class EnpalBaseSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity, RestoreEntity):
     """Generic Enpal sensor entity using the update coordinator."""
 
@@ -73,8 +89,11 @@ class EnpalBaseSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity, Restor
         raw_name = sensor.get("name", "unknown")
         group = sensor.get("group", "")
         self._enpal_group = group
-        self._attr_name = _display_name(raw_name, group) if group else raw_name
+        display_name = _display_name(raw_name, group) if group else raw_name
+        self._attr_name = _entity_name(display_name, group)
         self._attr_unique_id = make_id(raw_name)  # ID stays based on original name
+        # Entity id as before 4.0.0: from the name with the group in front.
+        self.entity_id = legacy_entity_id("sensor", display_name)
         self._attr_native_unit_of_measurement = sensor.get("unit")
 
         icon_key = make_id(sensor.get("name", ""))
@@ -236,7 +255,7 @@ class EnpalEnergySensor(EnpalBaseSensor):
             _LOGGER.warning(
                 "[Enpal] %s: implausible jump from %s to %s %s held back; it is "
                 "accepted only if it persists for %d s",
-                self._attr_name, self._guard.accepted, value,
+                self.entity_id, self._guard.accepted, value,
                 self._attr_native_unit_of_measurement or "", CONFIRM_SECONDS)
 
     @property

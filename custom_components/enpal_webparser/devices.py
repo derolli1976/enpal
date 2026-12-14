@@ -26,6 +26,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
+from homeassistant.util import slugify
 
 from .const import DOMAIN
 from .runtime import entry_runtime
@@ -123,8 +124,14 @@ class EnpalDeviceEntity(Entity):
     Subclasses set ``_enpal_group``. The device info is built when Home
     Assistant registers the entity, because ``via_device_id`` needs the
     registry id of the Enpal Box, which is only known after setup.
+
+    Names follow the Home Assistant standard (``has_entity_name``): the
+    entity name leaves out the device, Home Assistant puts the device name
+    in front. The entity ids stay those from before 4.0.0, see
+    ``legacy_entity_id``.
     """
 
+    _attr_has_entity_name = True
     _enpal_group: str | None = None
 
     @property
@@ -134,6 +141,21 @@ class EnpalDeviceEntity(Entity):
         runtime = entry_runtime(config_entry) if config_entry is not None else None
         main_device_id = runtime.main_device_id if runtime is not None else None
         return device_info_for_group(self._enpal_group, main_device_id)
+
+
+def legacy_entity_id(domain: str, name: str) -> str:
+    """Entity id of an entity that was named *name* before 4.0.0.
+
+    Up to 3.x the names carried the device ("Inverter: Power DC Total") and
+    Home Assistant built the entity id from them. With ``has_entity_name``
+    it builds new ids from the device name, which it translates
+    ("Wechselrichter"). Entities suggest this id instead, so new
+    installations get the same ids as existing ones and the ids in the
+    README stay valid. Home Assistant only uses the suggestion for a new
+    registry entry: registered entities keep their id, including one the
+    user changed.
+    """
+    return f"{domain}.{slugify(name)}"
 
 
 def _sub_device_identifiers() -> set[tuple[str, str]]:

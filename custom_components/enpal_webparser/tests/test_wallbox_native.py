@@ -71,7 +71,9 @@ def test_native_mode_sensor_returns_raw_value():
     sensor = WallboxNativeModeSensor(coordinator, "wallbox_mode_charge_connector_1")
     assert sensor.native_value == "Solar"
     assert sensor.unique_id == "wallbox_mode"
-    assert sensor.name == "Wallbox Lademodus"
+    # Same translation key and entity id as the polled mode sensor.
+    assert sensor.translation_key == "charging_mode"
+    assert sensor.entity_id == "sensor.wallbox_lademodus"
 
 
 def test_native_status_sensor_lowercases_value():
@@ -81,7 +83,8 @@ def test_native_status_sensor_lowercases_value():
     # "Charging" must be normalized to "charging" for the power-zeroing logic.
     assert sensor.native_value == "charging"
     assert sensor.unique_id == "wallbox_status"
-    assert sensor.name == "Wallbox Status"
+    assert sensor.translation_key == "status"
+    assert sensor.entity_id == "sensor.wallbox_status"
 
 
 def test_native_sensor_returns_none_when_key_absent():

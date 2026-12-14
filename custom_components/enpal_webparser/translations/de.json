@@ -187,6 +187,52 @@
       "name": "Stromsensor"
     }
   },
+  "entity": {
+    "button": {
+      "start_charging": {
+        "name": "Ladevorgang starten"
+      },
+      "stop_charging": {
+        "name": "Ladevorgang stoppen"
+      },
+      "set_mode_eco": {
+        "name": "Modus Eco aktivieren"
+      },
+      "set_mode_full": {
+        "name": "Modus Full aktivieren"
+      },
+      "set_mode_solar": {
+        "name": "Modus Solar aktivieren"
+      },
+      "set_mode_smart": {
+        "name": "Modus Smart aktivieren"
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Modus"
+      }
+    },
+    "sensor": {
+      "dc_energy_total": {
+        "name": "Erzeugte Energie gesamt (DC)"
+      },
+      "dc_energy_today": {
+        "name": "Erzeugte Energie heute (DC)"
+      },
+      "charging_mode": {
+        "name": "Lademodus"
+      },
+      "status": {
+        "name": "Status"
+      }
+    },
+    "switch": {
+      "charging": {
+        "name": "Laden"
+      }
+    }
+  },
   "issues": {
     "html_mode_unsupported_firmware": {
       "title": "HTML-Modus funktioniert mit Firmware {firmware_version} nicht mehr",

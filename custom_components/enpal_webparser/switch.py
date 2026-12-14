@@ -63,8 +63,10 @@ class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):
         """
         self._hass = hass
         self._api_client = api_client
-        self._attr_name = "Wallbox Charging"
+        self._attr_translation_key = "charging"
         self._attr_unique_id = "enpal_wallbox_charging_switch"
+        # Entity id as before 4.0.0 ("Wallbox Charging").
+        self.entity_id = "switch.wallbox_charging"
         self._is_on = False
         self._pending_state = None
         self._pending_since = 0.0
