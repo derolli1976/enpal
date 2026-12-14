@@ -651,6 +651,11 @@ def test_daily_sensor_reports_last_reset_as_local_midnight(mock_hass):
     assert daily.last_reset.tzinfo is not None
     assert "last_reset" not in daily.extra_state_attributes
     assert daily.should_poll is False
+    # Home Assistant writes the attribute only for state class total, and the
+    # restore after a restart reads it back from there.
+    written = daily.state_attributes["last_reset"]
+    assert written == daily.last_reset.isoformat()
+    assert daily._parse_last_reset(written) == date(2026, 12, 14)
 
 
 @pytest.mark.parametrize("stored, expected", [
