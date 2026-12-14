@@ -21,6 +21,7 @@ import asyncio
 import logging
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
@@ -133,9 +134,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry) -> boo
 
     use_wallbox = entry.options.get("use_wallbox", False)
     
-    platforms = ["sensor"]
+    platforms = [Platform.SENSOR]
     if use_wallbox:
-        platforms.extend(["button", "switch", "select"])
+        platforms.extend([Platform.BUTTON, Platform.SWITCH, Platform.SELECT])
 
     runtime = EnpalRuntimeData(platforms=platforms, main_device_id=main_device_id)
     entry.runtime_data = runtime

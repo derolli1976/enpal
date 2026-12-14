@@ -18,10 +18,11 @@
 #
 
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import logging
+from typing import Optional
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -31,6 +32,7 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.typing import StateType
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
     DataUpdateCoordinator,
@@ -451,13 +453,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_
 
 class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
     _enpal_group = GROUP_INVERTER
+    # Driven by the coordinator listener; polling would only rewrite the state.
+    _attr_should_poll = False
 
     def __init__(self, hass: HomeAssistant, coordinator: DataUpdateCoordinator, sensor_names: list[str], interval_seconds: int):
         self.hass = hass
         self._attr_name = str("Inverter: Energy produced total (DC)")
         self._attr_unique_id = str("cumulative_energy_produced_dc_kwh")
-        self._attr_device_class = SensorDeviceClass.ENERGY   
-        self._attr_state_class = "total_increasing"
+        self._attr_device_class = SensorDeviceClass.ENERGY
+        self._attr_state_class = SensorStateClass.TOTAL_INCREASING
         self._attr_native_unit_of_measurement = "kWh"
         self._attr_icon = "mdi:solar-power"
         self._coordinator = coordinator
@@ -614,28 +618,35 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
     """Energy produced today, derived from the DC total sensor."""
 
     _enpal_group = GROUP_INVERTER
+    # Driven by the total sensor; polling would only rewrite the state.
+    _attr_should_poll = False
 
     def __init__(self, hass: HomeAssistant, source: CumulativeEnergySensor):
         self.hass = hass
         self._attr_name = str("Inverter: Energy produced today (DC)")
         self._attr_unique_id = str("daily_energy_produced_dc_kwh")
-        self._attr_device_class = SensorDeviceClass.ENERGY 
-        self._attr_state_class = "total"
+        self._attr_device_class = SensorDeviceClass.ENERGY
+        self._attr_state_class = SensorStateClass.TOTAL
         self._attr_native_unit_of_measurement = "kWh"
         self._attr_icon = "mdi:calendar-refresh"
         self._source = source
         self._today_start_value = None
         self._value = 0.0
-        self._last_reset = datetime.now().date()
+        # The local day, not the one of the OS clock (often UTC in containers).
+        self._last_reset = dt_util.now().date()
 
     @property
     def native_value(self) -> StateType:
         return round(self._value or 0.0, 3)
 
     @property
+    def last_reset(self) -> datetime:
+        """Local midnight of the current day (state class total)."""
+        return dt_util.start_of_local_day(self._last_reset)
+
+    @property
     def extra_state_attributes(self) -> dict:
         return {
-            "last_reset": self._last_reset.isoformat(),
             "start_value": self._today_start_value if self._today_start_value is not None else "Not set"
         }
 
@@ -648,12 +659,24 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
         if last_state and last_state.state not in (None, 'unknown', 'unavailable'):
             try:
                 self._value = float(last_state.state)
-                self._today_start_value = self._try_float(last_state.attributes.get("start_value"))
-                last_reset_str = last_state.attributes.get("last_reset")
-                if last_reset_str:
-                    self._last_reset = datetime.fromisoformat(last_reset_str).date()
-            except Exception:
-                pass
+            except ValueError:
+                _LOGGER.warning("[Enpal] Daily DC energy not restored: %s", last_state.state)
+                return
+            self._today_start_value = self._try_float(last_state.attributes.get("start_value"))
+            restored_day = self._parse_last_reset(last_state.attributes.get("last_reset"))
+            if restored_day is not None:
+                self._last_reset = restored_day
+
+    @staticmethod
+    def _parse_last_reset(value) -> Optional[date]:
+        """Day of a stored last_reset: an ISO datetime, or a date (before b10)."""
+        if not value:
+            return None
+        parsed = dt_util.parse_datetime(str(value))
+        if parsed is not None:
+            # Written as local midnight with its offset: the date is the day.
+            return parsed.date()
+        return dt_util.parse_date(str(value))
 
     @staticmethod
     def _try_float(val):
@@ -664,7 +687,7 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
 
     @callback
     def _handle_total(self, new_total: float) -> None:
-        today = datetime.now().date()
+        today = dt_util.now().date()
         if self._today_start_value is None or self._last_reset != today:
             self._today_start_value = new_total
             self._last_reset = today
