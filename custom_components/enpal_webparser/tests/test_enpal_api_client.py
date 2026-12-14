@@ -191,6 +191,18 @@ async def test_each_enrolment_creates_a_new_psk():
 
 
 @pytest.mark.asyncio
+async def test_message_longer_than_one_noise_message_ends_the_session():
+    """Refused by aiohttp before it is buffered (its default allows 4 MiB)."""
+    async with MockEnpalBox(psk=PSK) as box, aiohttp.ClientSession() as session:
+        channel = await open_session(session, box.host, PSK, timeout=2)
+        server_side = next(iter(box.sessions))
+        await server_side.ws.send_bytes(bytes(70_000))
+        with pytest.raises(CannotConnect):
+            await asyncio.wait_for(channel.receive(), timeout=5)
+        await channel.close()
+
+
+@pytest.mark.asyncio
 async def test_psk_status_of_first_draft():
     box = MockEnpalBox(psk=None, enrol_window=120, legacy=True)
     async with box, aiohttp.ClientSession() as session:

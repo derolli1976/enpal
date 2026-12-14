@@ -12,6 +12,10 @@ _LOGGER = logging.getLogger(__name__)
 # render_batch.py has the same limit; both files stay free of package imports.
 _MAX_VLQ_BYTES = 5
 
+# Largest WebSocket message the Blazor clients accept (aiohttp's default,
+# set explicitly). The biggest RenderBatch seen so far has about 80 KB.
+BLAZOR_MAX_MESSAGE = 4 * 1024 * 1024
+
 
 # Inline ComponentDescriptor to avoid circular imports in standalone mode
 class ComponentDescriptor:

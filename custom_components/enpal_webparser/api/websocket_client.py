@@ -24,6 +24,7 @@ from typing import Awaitable, Callable, Deque, Dict, List, Optional
 from ..const import NUMERIC_DEVICE_CLASSES
 from .base import EnpalApiClient
 from .protocol import (
+    BLAZOR_MAX_MESSAGE,
     ComponentDescriptor,
     extract_blazor_components,
     extract_application_state,
@@ -209,7 +210,7 @@ class EnpalWebSocketClient(EnpalApiClient):
                 host = self.base_url.replace('http://', '').replace('https://', '')
                 ws_url = f"ws://{host}/_blazor?id={connection_token}"
                 _LOGGER.debug("[Enpal WebSocket] WS URL: %s", ws_url)
-                self.ws = await self.session.ws_connect(ws_url)
+                self.ws = await self.session.ws_connect(ws_url, max_msg_size=BLAZOR_MAX_MESSAGE)
 
                 # 5. Blazor handshake
                 await self.ws.send_str('{"protocol":"blazorpack","version":1}\x1e')

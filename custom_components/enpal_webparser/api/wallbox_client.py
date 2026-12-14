@@ -15,6 +15,7 @@ import time
 from typing import Optional, Dict, List
 
 from .protocol import (
+    BLAZOR_MAX_MESSAGE,
     ComponentDescriptor,
     extract_blazor_components,
     extract_application_state,
@@ -111,7 +112,7 @@ class WallboxBlazorClient:
                 # Open WebSocket
                 host = self.base_url.replace('http://', '').replace('https://', '')
                 ws_url = f"ws://{host}/_blazor?id={connection_token}"
-                self.ws = await self.session.ws_connect(ws_url)
+                self.ws = await self.session.ws_connect(ws_url, max_msg_size=BLAZOR_MAX_MESSAGE)
 
                 # Blazor handshake
                 await self.ws.send_str('{"protocol":"blazorpack","version":1}\x1e')
