@@ -354,7 +354,10 @@ class EnpalWebSocketClient(EnpalApiClient):
                 raise ValueError(f"HTTP {resp.status} from {url}")
             html = await resp.text()
 
-        sensors = parse_enpal_html_sensors(html)
+        # BeautifulSoup is CPU heavy: keep it off the event loop.
+        sensors = await asyncio.get_running_loop().run_in_executor(
+            None, parse_enpal_html_sensors, html
+        )
         _LOGGER.debug("[Enpal WebSocket] Scraped %d sensors from /deviceMessages", len(sensors))
         return sensors
 
