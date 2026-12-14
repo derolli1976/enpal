@@ -609,6 +609,21 @@ async def test_discovery_lists_the_found_box(monkeypatch):
     assert result["description_placeholders"] == {"discovered_count": "1"}
     selector = result["data_schema"].schema[next(iter(result["data_schema"].schema))]
     assert [o["value"] for o in selector.config["options"]] == ["http://192.168.2.70/", "manual"]
+    assert selector.config["options"][0]["label"] == "http://192.168.2.70/"
+
+
+@pytest.mark.asyncio
+async def test_discovery_shows_the_address_of_the_box(monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    async def _quick(hass):
+        return ["http://192.168.1.50/deviceMessages"]
+
+    monkeypatch.setattr(config_flow, "quick_discover_enpal_devices", _quick)
+    result = await _run_discovery(_config_flow())
+    selector = result["data_schema"].schema[next(iter(result["data_schema"].schema))]
+    assert selector.config["options"][0] == {
+        "value": "http://192.168.1.50/deviceMessages", "label": "192.168.1.50"}
 
 
 @pytest.mark.asyncio
