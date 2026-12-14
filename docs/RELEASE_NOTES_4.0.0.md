@@ -15,7 +15,8 @@ Das Release fasst die Betas 3.4.0b4, 3.4.0b5 und 3.9.9b1 zusammen.
 - Du bekommst alle Werte der Box, auch die, die auf der Weboberfläche ausgeblendet sind.
 - Entity-IDs, Historie, Statistiken und Energy Dashboard bleiben erhalten. Ausnahme sind die Lebenszeitzähler der Batterie, wenn deine Box sie bisher am Wechselrichter zeigte (siehe Kompatibilität).
 - Die Wallbox (Start, Stopp, Lademodus) läuft über dieselbe Verbindung.
-- Meldet die Box einen Wert kurz als fehlend, behält die Integration bis zu 60 Sekunden den letzten Wert. So flackert z. B. der Zähler für den Netzbezug nicht, den manche Boxen bei höherem Bezug immer wieder kurz verwerfen.
+- Meldet die Box einen Wert kurz als fehlend, behält die Integration bis zu 2 Minuten den letzten Wert. So flackert z. B. der Zähler für den Netzbezug nicht, den manche Boxen bei höherem Bezug immer wieder kurz verwerfen.
+- Zustandswerte ohne Einheit, etwa der System State des Wechselrichters mit seinen abgeleiteten Sensoren, Seriennummern und Softwareversionen, behalten ihren letzten Wert bis zu 2 Stunden. Die Box liest manche davon nur alle paar Minuten und meldet sie dazwischen bis zu 70 Minuten lang als fehlend. Die Weboberfläche zeigt in dieser Zeit den letzten Wert, so bleiben sie auch mit der Enpal API sichtbar.
 - Liefert die Box den Gesamtverbrauch nicht (Anlagen mit Huawei-Wechselrichter), berechnet die Integration ihn wie die Weboberfläche der Box: Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung. Einzelne Werte, die die Box trotzdem ab und zu schickt, übernimmt sie nicht. Auf Firmware 8.53 ist der Gesamtverbrauch der Box im Dezember 2026 um rund 2660 kWh gesprungen und dann stehen geblieben. Der Tageszähler und die übrigen Zähler liefen richtig weiter.
 
 In der Auswahl der Datenquelle ist die Enpal API noch als Beta gekennzeichnet, bis sie auf mehr Boxen im Einsatz ist.
