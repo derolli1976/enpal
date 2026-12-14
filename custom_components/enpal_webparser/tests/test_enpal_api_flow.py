@@ -474,6 +474,18 @@ async def test_options_flow_new_key_reloads_at_once():
 
 
 @pytest.mark.asyncio
+async def test_options_flow_switch_with_manual_key_reloads_once():
+    """F9: key and options are stored together and reloaded once; the flow
+    ends with the same options, so Home Assistant does not reload again."""
+    flow = _options_flow_with_entry(changed=True)
+    result = await flow._async_api_psk_done("ab" * 32, new_key=False)
+    kwargs = flow.hass.config_entries.async_update_entry.call_args.kwargs
+    assert kwargs["options"] == flow._pending_options
+    assert result["type"] == "create_entry" and result["data"] == kwargs["options"]
+    flow.hass.config_entries.async_schedule_reload.assert_called_once_with("e1")
+
+
+@pytest.mark.asyncio
 async def test_options_flow_same_key_does_not_reload():
     flow = _options_flow_with_entry(changed=False)
     result = await flow._async_api_psk_done("00" * 32, new_key=False)

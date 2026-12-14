@@ -924,20 +924,24 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWi
         # Store at once: after an enrolment or renewal the old key is invalid,
         # the key must not get lost if the dialog is closed now.
         entry = self.config_entry
+        # Key and pending options in one update and one reload: a closed
+        # dialog never ends the flow, so the client must stop using the old
+        # key now. The flow then ends with the same options, and Home
+        # Assistant does not reload a second time (it reloads only when the
+        # options change).
+        options = self._pending_options or dict(entry.options)
         if self.hass.config_entries.async_update_entry(
-            entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
+            entry, data=entry_data_with_psk(dict(entry.data), psk_hex), options=options
         ):
-            # Home Assistant reloads only for changed options, and a closed
-            # dialog never ends the flow: reload now, so the running client
-            # stops using the old key.
             self.hass.config_entries.async_schedule_reload(entry.entry_id)
         if new_key:
             self._api_shown_psk = psk_hex
             return await self.async_step_api_psk_show()
-        return self.async_create_entry(title="", data=self._pending_options)
+        return self.async_create_entry(title="", data=options)
 
     async def _async_api_psk_shown(self):
-        return self.async_create_entry(title="", data=self._pending_options)
+        return self.async_create_entry(
+            title="", data=self._pending_options or dict(self.config_entry.options))
 
     async def _async_api_psk_fallback(self):
         """Keep going without the Enpal API; the repairs issue offers it later."""
