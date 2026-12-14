@@ -4,7 +4,7 @@ Mit 4.0.0 unterstützt die Integration die neue offizielle lokale Schnittstelle 
 
 Außerdem ist die Integration gründlich überarbeitet. Dabei entfallen einige alte Funktionen, etwa die Auswahl der Sensorgruppen, das Wallbox Add-on und die Option "Wallbox-Steuerung aktivieren", und die Entitäten heißen jetzt nach dem Standard von Home Assistant. Die Integration braucht Home Assistant 2026.10 oder neuer. Deshalb ist 4.0.0 eine neue Hauptversion; was sich ändert, steht unter Kompatibilität.
 
-Das Release fasst die Betas 3.4.0b4, 3.4.0b5, 3.9.9b1 und 3.9.9b2 zusammen.
+Das Release fasst die Betas 3.4.0b4, 3.4.0b5, 3.9.9b1, 3.9.9b2 und 3.9.9b3 zusammen.
 
 ---
 
