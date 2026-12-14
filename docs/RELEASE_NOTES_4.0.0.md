@@ -4,7 +4,7 @@ Mit 4.0.0 unterstützt die Integration die neue offizielle lokale Schnittstelle 
 
 Außerdem ist die Integration gründlich überarbeitet. Dabei entfallen einige alte Funktionen, etwa die Auswahl der Sensorgruppen und das Wallbox Add-on, und die Entitäten heißen jetzt nach dem Standard von Home Assistant. Die Integration braucht Home Assistant 2026.10 oder neuer. Deshalb ist 4.0.0 eine neue Hauptversion; was sich ändert, steht unter Kompatibilität.
 
-Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b12 zusammen.
+Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b13 zusammen.
 
 ---
 
@@ -55,6 +55,8 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 - **InfluxDB:** Ein einzelner ungültiger Messwert (NaN) lässt nicht mehr den ganzen Abruf scheitern.
 - **Entlastung:** Die Seite der Box wird nicht mehr im Haupt-Thread von Home Assistant ausgewertet.
 - **Namen nach Home-Assistant-Standard:** Home Assistant setzt den Gerätenamen vor den Namen der Entität, etwa "Wechselrichter Power DC Total". Die Bedienelemente der Wallbox und die berechneten DC-Zähler heißen auf Deutsch und Englisch passend zur Sprache von Home Assistant. Die Entity-IDs bleiben, auch bei neuen Installationen.
+- **Wallbox-Quellen:** Selbst gewählte Quellen für Lademodus und Status der Wallbox bleiben beim Speichern der Optionen erhalten. Die Auswahl zeigt die Wallbox-Werte, die die Integration von der Box bekommt, auch mit Firmware 8.51.
+- **Fehlerhafte Daten der Box:** Kaputte Nachrichten verwirft die Integration, statt die Verbindung zu beenden oder Home Assistant lange zu beschäftigen.
 - **Stabiler beim Neuladen und Entfernen** der Integration.
 
 ## 🧪 Getestet

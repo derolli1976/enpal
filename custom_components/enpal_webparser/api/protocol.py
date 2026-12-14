@@ -8,6 +8,14 @@ from typing import List, Any
 
 _LOGGER = logging.getLogger(__name__)
 
+# SignalR length prefixes are .NET 7-bit encoded int32 values: at most 5 bytes.
+# render_batch.py has the same limit; both files stay free of package imports.
+_MAX_VLQ_BYTES = 5
+
+# Largest WebSocket message the Blazor clients accept (aiohttp's default,
+# set explicitly). The biggest RenderBatch seen so far has about 80 KB.
+BLAZOR_MAX_MESSAGE = 4 * 1024 * 1024
+
 
 # Inline ComponentDescriptor to avoid circular imports in standalone mode
 class ComponentDescriptor:
@@ -109,19 +117,18 @@ def read_vlq(reader: io.BytesIO) -> int:
         
     Raises:
         EOFError: If reader is exhausted
+        ValueError: If the quantity is longer than 5 bytes
     """
     result = 0
-    shift = 0
-    while True:
+    for index in range(_MAX_VLQ_BYTES):
         b = reader.read(1)
         if not b:
             raise EOFError()
         byte = b[0]
-        result |= (byte & 0x7F) << shift
+        result |= (byte & 0x7F) << (7 * index)
         if byte & 0x80 == 0:
-            break
-        shift += 7
-    return result
+            return result
+    raise ValueError("length prefix longer than 5 bytes")
 
 
 def encode_message(msg: List[Any]) -> bytes:
@@ -157,11 +164,15 @@ def decode_messages(data: bytes) -> List[List[Any]]:
     while reader.tell() < len(data):
         try:
             length = read_vlq(reader)
+            if length > len(data) - reader.tell():
+                raise ValueError("message longer than the frame")
             payload = reader.read(length)
             msg = msgpack.unpackb(payload, raw=False)
             messages.append(msg)
-        except (EOFError, msgpack.exceptions.UnpackException) as e:
-            _LOGGER.debug(f"[Enpal WebSocket] Message decode error: {e}")
+        except (EOFError, ValueError, msgpack.exceptions.UnpackException) as e:
+            # msgpack raises ValueError for incomplete data. Keep the
+            # messages decoded so far instead of ending the read loop.
+            _LOGGER.debug("[Enpal WebSocket] Message decode error: %s", e)
             break
     
     return messages

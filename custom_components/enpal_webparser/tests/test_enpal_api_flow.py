@@ -542,10 +542,13 @@ async def test_wallbox_sources_from_api_client_without_http():
 
     hass = MagicMock()
     hass.config_entries.async_get_entry.return_value = SimpleNamespace(
-        runtime_data=EnpalRuntimeData(platforms=["sensor"], api_client=client)
+        runtime_data=EnpalRuntimeData(platforms=["sensor"], api_client=client),
+        # A stored source the client does not list stays selectable.
+        options={"wallbox_mode_source": "mode_picked_earlier"},
     )
     options = await get_wallbox_source_options(hass, "http://unused/deviceMessages", "e1")
-    assert set(options) == {"auto", "status_wallbox_connector_1", "wallbox_mode_charge_connector_1"}
+    assert set(options) == {"auto", "status_wallbox_connector_1",
+                            "wallbox_mode_charge_connector_1", "mode_picked_earlier"}
 
 
 @pytest.mark.asyncio
@@ -846,12 +849,91 @@ async def test_wallbox_sources_ignore_other_clients(monkeypatch):
 
     hass = MagicMock()
     hass.config_entries.async_get_entry.return_value = SimpleNamespace(
-        runtime_data=EnpalRuntimeData(platforms=["sensor"], api_client=_OtherClient())
+        runtime_data=EnpalRuntimeData(platforms=["sensor"], api_client=_OtherClient()),
+        options={},
     )
     monkeypatch.setattr(config_flow, "async_get_clientsession", lambda h: MagicMock(
         get=MagicMock(side_effect=RuntimeError("no network in test"))))
     options = await config_flow.get_wallbox_source_options(hass, "http://x/deviceMessages", "e1")
     assert options == {"auto": "Auto-detect (recommended)"}
+
+
+@pytest.mark.asyncio
+async def test_loaded_entry_offers_the_wallbox_sensors_of_its_coordinator(monkeypatch):
+    """Firmware 8.51 in WebSocket mode: /deviceMessages has no wallbox rows
+    over HTTP, the pushed values are in the coordinator."""
+    from custom_components.enpal_webparser import config_flow
+    from custom_components.enpal_webparser.runtime import EnpalRuntimeData
+
+    coordinator = SimpleNamespace(data=[
+        {"name": "Status Wallbox Connector 1", "group": "Wallbox"},
+        {"name": "Wallbox Mode Charge Connector 1", "group": "Wallbox"},
+        {"name": "Inverter: Power DC Total", "group": "Inverter"},
+    ])
+    hass = MagicMock()
+    hass.config_entries.async_get_entry.return_value = SimpleNamespace(
+        runtime_data=EnpalRuntimeData(platforms=["sensor"], coordinator=coordinator),
+        options={},
+    )
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda h: MagicMock(
+        get=MagicMock(side_effect=AssertionError("no HTTP for a loaded entry"))))
+    options = await config_flow.get_wallbox_source_options(hass, "http://x/deviceMessages", "e1")
+    assert set(options) == {"auto", "status_wallbox_connector_1", "wallbox_mode_charge_connector_1"}
+
+
+@pytest.mark.asyncio
+async def test_stored_wallbox_sources_stay_selectable_without_the_box(monkeypatch):
+    """The box lists nothing while the form opens (unreachable).
+
+    The stored sources must stay in the dropdowns, or saving the form
+    replaces them with "auto".
+    """
+    from custom_components.enpal_webparser import config_flow
+
+    stored = {"wallbox_mode_source": "wallbox_mode_charge_connector_1",
+              "wallbox_status_source": "status_wallbox_connector_1"}
+    hass = MagicMock()
+    hass.config_entries.async_get_entry.return_value = SimpleNamespace(
+        runtime_data=None, options=stored)
+    monkeypatch.setattr(config_flow, "async_get_clientsession", lambda h: MagicMock(
+        get=MagicMock(side_effect=RuntimeError("box unreachable"))))
+    options = await config_flow.get_wallbox_source_options(hass, "http://x/deviceMessages", "e1")
+    assert set(options) == {"auto", *stored.values()}
+
+
+@pytest.mark.asyncio
+async def test_options_without_source_fields_keep_the_stored_sources(monkeypatch):
+    """Wallbox control was off when the form opened: no source fields."""
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "validate_enpal_url", AsyncMock(return_value=True))
+    monkeypatch.setattr(config_flow, "get_firmware_version", AsyncMock(return_value="8.51.0"))
+    stored = {"wallbox_mode_source": "wallbox_mode_charge_connector_1",
+              "wallbox_status_source": "status_wallbox_connector_1"}
+    result, errors = await config_flow.process_user_input(
+        MagicMock(), {"url": "http://192.168.1.50/deviceMessages", "interval": 60,
+                      "data_source": "html", "use_wallbox": True}, stored=stored)
+    assert errors == {}
+    assert {key: result[key] for key in stored} == stored
+
+
+@pytest.mark.asyncio
+async def test_options_step_hands_the_stored_options_over(monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    entry.data = {}
+    entry.options = {"url": "http://192.168.1.50/deviceMessages", "use_wallbox": True,
+                     "wallbox_status_source": "status_wallbox_connector_1"}
+    flow = _options_flow(entry)
+    process = AsyncMock(return_value=(None, {"url": "unreachable"}))
+    monkeypatch.setattr(config_flow, "process_user_input", process)
+    monkeypatch.setattr(config_flow, "get_wallbox_source_options",
+                        AsyncMock(return_value={"auto": "Auto-detect (recommended)"}))
+    monkeypatch.setattr(config_flow, "get_firmware_version", AsyncMock(return_value=None))
+    await flow.async_step_init({"url": "http://192.168.1.50/deviceMessages", "interval": 60})
+    assert process.call_args.kwargs["stored"] == entry.options
 
 
 # ---------------------------------------------------------------------------

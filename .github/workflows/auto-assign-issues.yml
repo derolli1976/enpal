@@ -4,6 +4,8 @@ on:
   issues:
     types: [opened]
 
+permissions: {}
+
 jobs:
   auto-assign:
     runs-on: ubuntu-latest
@@ -11,6 +13,6 @@ jobs:
       issues: write
     steps:
       - name: Auto-assign issue
-        uses: pozil/auto-assign-issue@v2
+        uses: pozil/auto-assign-issue@d6e511896e5f1d2408e74db74416647d8ff80c8c # v4.1.0
         with:
           assignees: derolli1976
