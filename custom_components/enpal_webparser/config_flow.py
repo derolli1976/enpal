@@ -895,7 +895,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
                 data_schema=get_configure_step_schema(config),
                 errors=errors,
                 description_placeholders={
-                    "url": self._url,
+                    "url": display_address(self._url),
                     "firmware_warning": firmware_warning,
                 },
             )
@@ -904,7 +904,7 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
             step_id="configure",
             data_schema=get_configure_step_schema(config),
             description_placeholders={
-                "url": self._url,
+                "url": display_address(self._url),
                 "firmware_warning": firmware_warning,
             },
         )

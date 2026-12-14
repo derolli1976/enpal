@@ -1191,3 +1191,16 @@ async def test_manual_step_has_no_prefilled_url():
     import voluptuous as vol
 
     assert field.default is vol.UNDEFINED
+
+
+@pytest.mark.asyncio
+async def test_configure_step_shows_the_plain_address(monkeypatch):
+    from custom_components.enpal_webparser import config_flow
+
+    monkeypatch.setattr(config_flow, "detect_box_interfaces", AsyncMock(return_value=(True, False)))
+    monkeypatch.setattr(config_flow, "get_firmware_version", AsyncMock(return_value="8.53.2"))
+    flow = _config_flow()
+    flow.hass.config.language = "de"
+    result = await flow.async_step_configure({"url": "192.168.1.50"})
+    assert result["step_id"] == "configure"
+    assert result["description_placeholders"]["url"] == "192.168.1.50"

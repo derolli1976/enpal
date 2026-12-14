@@ -27,7 +27,7 @@
       },
       "configure": {
         "title": "Configure Enpal Integration",
-        "description": "Configure settings for device at: {url}\n\n{firmware_warning}",
+        "description": "Enpal Box at {url}\n\n{firmware_warning}",
         "data": {
           "interval": "Polling interval (in seconds) - Intervals below 60 seconds are not recommended!",
           "influx_token": "InfluxDB access token (only for the InfluxDB data source, available from Enpal on request)",
