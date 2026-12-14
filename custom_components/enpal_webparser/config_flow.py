@@ -36,12 +36,7 @@ from homeassistant.helpers.selector import (
 from .api.enpal_api_client import EnpalApiError, host_from_url
 from .discovery import discover_enpal_devices, quick_discover_enpal_devices
 from .runtime import entry_runtime
-from .enpal_api_flow import (
-    EnpalApiPskFlowMixin,
-    consume_skip_reload,
-    entry_data_with_psk,
-    skip_next_reload,
-)
+from .enpal_api_flow import EnpalApiPskFlowMixin, entry_data_with_psk
 from .utils import (
     box_base_url,
     firmware_supports_websocket,
@@ -552,21 +547,19 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         )
 
     def _store_psk_without_reload(self, entry, psk_hex: str) -> None:
-        """Persist the key at once; a loaded entry's listener must not reload.
+        """Persist the key at once, without reloading the entry.
 
         Reloading aborts every reauth flow of the entry (the new key would
         never be shown), so this flow reloads exactly once when it ends.
+        The entry has no update listener: storing alone does not reload it.
         """
         if entry.data.get(CONF_PSK) == psk_hex:
             return
-        if entry.update_listeners:
-            skip_next_reload(self.hass, entry.entry_id)
         self.hass.config_entries.async_update_entry(
             entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
         )
 
     def _finish_reauth(self, entry):
-        consume_skip_reload(self.hass, entry.entry_id)
         self.hass.config_entries.async_schedule_reload(entry.entry_id)
         return self.async_abort(reason="reauth_successful")
 
@@ -616,7 +609,6 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         A newly generated key is already stored; reload so it is used.
         """
         if self._reload_on_remove:
-            consume_skip_reload(self.hass, self._reload_on_remove)
             self.hass.config_entries.async_schedule_reload(self._reload_on_remove)
             self._reload_on_remove = None
 
@@ -837,7 +829,9 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         return EnpalOptionsFlowHandler(config_entry)
 
 
-class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
+class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWithReload):
+    """Options of the entry; Home Assistant reloads it when they change."""
+
     def __init__(self, config_entry):
         self._config_entry = config_entry
         self._pending_options: dict[str, Any] = {}
@@ -848,9 +842,13 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
         # Store at once: after an enrolment or renewal the old key is invalid,
         # the key must not get lost if the dialog is closed now.
         entry = self._config_entry
-        self.hass.config_entries.async_update_entry(
+        if self.hass.config_entries.async_update_entry(
             entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
-        )
+        ):
+            # Home Assistant reloads only for changed options, and a closed
+            # dialog never ends the flow: reload now, so the running client
+            # stops using the old key.
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
         if new_key:
             self._api_shown_psk = psk_hex
             return await self.async_step_api_psk_show()

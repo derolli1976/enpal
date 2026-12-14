@@ -380,16 +380,14 @@ def test_translations_cover_all_steps_and_errors(lang):
 # (a reload aborts running reauth flows; found in the end-to-end test)
 # ---------------------------------------------------------------------------
 
-def _reauth_flow(update_listeners):
+def _reauth_flow():
     from custom_components.enpal_webparser.config_flow import EnpalConfigFlow
 
     flow = EnpalConfigFlow()
     flow.hass = MagicMock()
-    flow.hass.data = {}
     entry = MagicMock()
     entry.entry_id = "e1"
     entry.data = {"use_options_flow": True, "psk": "00" * 32}
-    entry.update_listeners = update_listeners
     flow._get_reauth_entry = lambda: entry
     flow.context = {"source": "reauth"}
     return flow, entry
@@ -397,21 +395,17 @@ def _reauth_flow(update_listeners):
 
 @pytest.mark.asyncio
 async def test_reauth_new_key_is_stored_and_reload_deferred():
-    from custom_components.enpal_webparser.enpal_api_flow import consume_skip_reload
-
-    flow, entry = _reauth_flow(update_listeners=[object()])
+    flow, entry = _reauth_flow()
     result = await flow._async_api_psk_done("ab" * 32, new_key=True)
     assert result["step_id"] == "api_psk_show"
     flow.hass.config_entries.async_update_entry.assert_called_once()
     assert flow.hass.config_entries.async_update_entry.call_args.kwargs["data"]["psk"] == "ab" * 32
     flow.hass.config_entries.async_schedule_reload.assert_not_called()
-    # The update listener of the loaded entry is told to skip its reload.
-    assert consume_skip_reload(flow.hass, "e1") is True
 
 
 @pytest.mark.asyncio
 async def test_reauth_closed_dialog_reloads_once():
-    flow, entry = _reauth_flow(update_listeners=[object()])
+    flow, entry = _reauth_flow()
     await flow._async_api_psk_done("ab" * 32, new_key=True)
     flow.async_remove()
     flow.hass.config_entries.async_schedule_reload.assert_called_once_with("e1")
@@ -421,7 +415,7 @@ async def test_reauth_closed_dialog_reloads_once():
 
 @pytest.mark.asyncio
 async def test_reauth_submitted_dialog_reloads_once():
-    flow, entry = _reauth_flow(update_listeners=[object()])
+    flow, entry = _reauth_flow()
     await flow._async_api_psk_done("ab" * 32, new_key=True)
     result = await flow._async_api_psk_shown()
     assert result["type"] == "abort" and result["reason"] == "reauth_successful"
@@ -430,31 +424,44 @@ async def test_reauth_submitted_dialog_reloads_once():
 
 
 @pytest.mark.asyncio
-async def test_reauth_manual_key_without_listener():
-    from custom_components.enpal_webparser.enpal_api_flow import consume_skip_reload
-
-    flow, entry = _reauth_flow(update_listeners=[])  # setup had failed
+async def test_reauth_manual_key_reloads_once():
+    flow, entry = _reauth_flow()
     result = await flow._async_api_psk_done("cd" * 32, new_key=False)
     assert result["reason"] == "reauth_successful"
     flow.hass.config_entries.async_schedule_reload.assert_called_once_with("e1")
-    assert consume_skip_reload(flow.hass, "e1") is False
+
+
+def _options_flow_with_entry(changed: bool):
+    from custom_components.enpal_webparser import config_flow
+
+    entry = MagicMock()
+    entry.entry_id = "e1"
+    entry.data = {"use_options_flow": True, "psk": "00" * 32}
+    flow = config_flow.EnpalOptionsFlowHandler(entry)
+    flow.hass = MagicMock()
+    flow.hass.config_entries.async_update_entry.return_value = changed
+    flow._pending_options = {"url": "http://192.168.1.50/deviceMessages",
+                             "data_source": "enpal_api", "interval": 60}
+    return flow
 
 
 @pytest.mark.asyncio
-async def test_update_listener_honours_skip_mark():
-    from custom_components.enpal_webparser import _async_update_listener
-    from custom_components.enpal_webparser.enpal_api_flow import skip_next_reload
+async def test_options_flow_new_key_reloads_at_once():
+    """Home Assistant reloads only for changed options, and a closed dialog
+    never ends the flow: the running client must stop using the old key."""
+    flow = _options_flow_with_entry(changed=True)
+    result = await flow._async_api_psk_done("ab" * 32, new_key=True)
+    assert result["step_id"] == "api_psk_show"
+    assert flow.hass.config_entries.async_update_entry.call_args.kwargs["data"]["psk"] == "ab" * 32
+    flow.hass.config_entries.async_schedule_reload.assert_called_once_with("e1")
 
-    hass = MagicMock()
-    hass.data = {}
-    hass.config_entries.async_reload = AsyncMock()
-    entry = MagicMock()
-    entry.entry_id = "e1"
-    skip_next_reload(hass, "e1")
-    await _async_update_listener(hass, entry)
-    hass.config_entries.async_reload.assert_not_called()
-    await _async_update_listener(hass, entry)
-    hass.config_entries.async_reload.assert_awaited_once_with("e1")
+
+@pytest.mark.asyncio
+async def test_options_flow_same_key_does_not_reload():
+    flow = _options_flow_with_entry(changed=False)
+    result = await flow._async_api_psk_done("00" * 32, new_key=False)
+    assert result["type"] == "create_entry"
+    flow.hass.config_entries.async_schedule_reload.assert_not_called()
 
 
 # ---------------------------------------------------------------------------

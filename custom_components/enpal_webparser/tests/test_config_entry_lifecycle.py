@@ -156,6 +156,22 @@ async def test_first_fetch_precedes_platform_registration(runtime):
 
 
 @pytest.mark.asyncio
+async def test_setup_registers_no_update_listener(runtime):
+    """Changed options reload through OptionsFlowWithReload.
+
+    Home Assistant raises an error when such a flow ends while the entry
+    has an update listener.
+    """
+    from homeassistant.config_entries import OptionsFlowWithReload
+
+    from custom_components.enpal_webparser.config_flow import EnpalOptionsFlowHandler
+
+    assert await integration.async_setup_entry(runtime.hass, runtime.entry)
+    runtime.entry.add_update_listener.assert_not_called()
+    assert issubclass(EnpalOptionsFlowHandler, OptionsFlowWithReload)
+
+
+@pytest.mark.asyncio
 async def test_partial_platform_failure_unloads_and_closes(runtime):
     runtime.fail_forward = RuntimeError("platform setup failed")
     with pytest.raises(RuntimeError, match="platform setup failed"):

@@ -44,13 +44,12 @@ PSK = bytes(range(32))
 TRANSLATIONS = Path(__file__).parent.parent / "translations"
 
 
-def _entry(data_source="websocket", host="192.168.1.50", data=None, listeners=True):
+def _entry(data_source="websocket", host="192.168.1.50", data=None):
     return SimpleNamespace(
         entry_id="e1",
         data=dict(data or {}),
         options={"url": f"http://{host}/deviceMessages", "data_source": data_source,
                  "use_wallbox": True, "interval": 60},
-        update_listeners=[object()] if listeners else [],
         async_on_unload=Mock(),
         async_create_background_task=Mock(side_effect=lambda hass, coro, name: coro.close()),
     )
@@ -305,7 +304,8 @@ async def test_new_key_switches_in_one_update_and_is_shown():
     # Everything else stays as it was.
     assert {k: v for k, v in update["options"].items() if k != "data_source"} == {
         k: v for k, v in entry.options.items() if k != "data_source"}
-    flow.hass.config_entries.async_schedule_reload.assert_not_called()
+    # Reloaded once, already in Enpal API mode (there is no update listener).
+    flow.hass.config_entries.async_schedule_reload.assert_called_once_with("e1")
     assert result["step_id"] == "api_psk_show"
     assert result["description_placeholders"] == {"psk": "ab" * 32}
 
@@ -323,8 +323,8 @@ async def test_existing_key_switches_without_showing_it():
 
 
 @pytest.mark.asyncio
-async def test_unloaded_entry_is_reloaded():
-    flow = _flow(_entry(listeners=False))
+async def test_existing_key_reloads_the_entry_once():
+    flow = _flow(_entry())
     await flow._async_api_psk_done("cd" * 32, new_key=False)
     flow.hass.config_entries.async_schedule_reload.assert_called_once_with("e1")
 

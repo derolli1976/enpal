@@ -58,12 +58,13 @@ class WallboxStatusSourceRepairFlow(RepairsFlow):
             options = dict(entry.options)
             options["wallbox_status_source"] = user_input["wallbox_status_source"]
             self.hass.config_entries.async_update_entry(entry, options=options)
+            # After the reload sensor.py re-evaluates the source and deletes
+            # the issue if it now resolves.
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
             _LOGGER.info(
                 "[Enpal] Wallbox status source set to %s via repair flow",
                 user_input["wallbox_status_source"],
             )
-            # The update listener reloads the entry; sensor.py then re-evaluates
-            # the source and deletes the issue if it now resolves.
             return self.async_create_entry(title="", data={})
 
         url = entry.options.get("url", DEFAULT_URL)
@@ -107,13 +108,13 @@ class HtmlModeUnsupportedRepairFlow(RepairsFlow):
             options = dict(entry.options)
             options["data_source"] = "websocket"
             self.hass.config_entries.async_update_entry(entry, options=options)
+            # The issue is deleted when the entry sets up in WebSocket mode.
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
             _LOGGER.info(
                 "[Enpal] Data source switched to websocket via repair flow "
                 "(firmware %s)",
                 self._firmware_version,
             )
-            # The update listener reloads the entry; sensor.py deletes the
-            # issue when it sets up in WebSocket mode.
             return self.async_create_entry(title="", data={})
 
         return self.async_show_form(
@@ -175,15 +176,12 @@ class EnpalApiAvailableRepairFlow(EnpalApiPskFlowMixin, RepairsFlow):
         if entry is None:
             return self.async_abort(reason="entry_not_found")
         options = {**entry.options, "data_source": DATA_SOURCE_ENPAL_API}
-        # One update: the listener reloads the entry once, already in Enpal
-        # API mode. A new key is stored before it is shown, so closing the
-        # dialog cannot lose it.
+        # One update and one reload, directly in Enpal API mode. A new key is
+        # stored before it is shown, so closing the dialog cannot lose it.
         self.hass.config_entries.async_update_entry(
             entry, data=entry_data_with_psk(dict(entry.data), psk_hex), options=options
         )
-        if not entry.update_listeners:
-            # The entry is not loaded (setup failed); nothing would reload it.
-            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        self.hass.config_entries.async_schedule_reload(entry.entry_id)
         _LOGGER.info(
             "[Enpal] Data source switched to the Enpal API via repair flow (firmware %s)",
             self._firmware_version,
