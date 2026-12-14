@@ -474,6 +474,20 @@ SENSOR_KEY_GROUPS.update({
     "Voltage.String.2.Huawei": "Inverter",
 })
 
+# Groups of the box's own device model (firmware 8.53 page, deviceType in the
+# Enpal API) where they differ from the 8.50 to 8.52 pages. Used by the Enpal
+# API and InfluxDB, which the user chooses for new firmware. The WebSocket
+# client keeps SENSOR_KEY_GROUPS: on 8.51/8.52 its rows carry no card, and
+# changing the group there would give those users new entity ids.
+OFFICIAL_KEY_GROUPS = {
+    "Energy.Battery.Charge.Lifetime": "Battery",
+    "Energy.Battery.Discharge.Lifetime": "Battery",
+    "Eebus.CertExpiry": "IoTEdgeDevice",
+    "Eebus.ConnectionState": "IoTEdgeDevice",
+    "Eebus.DiscoveryState": "IoTEdgeDevice",
+    "Eebus.Ski": "IoTEdgeDevice",
+}
+
 # --- Date/Time Formats ---
 ENPAL_TIMESTAMP_FORMAT = "%m/%d/%Y %H:%M:%S"
 
@@ -543,6 +557,8 @@ ICON_MAP = {
     "inverter_current_string_2": "mdi:current-dc",
     "inverter_energy_battery_charge_lifetime": "mdi:battery-plus",
     "inverter_energy_battery_discharge_lifetime": "mdi:battery-minus",
+    "energy_battery_charge_lifetime": "mdi:battery-plus",
+    "energy_battery_discharge_lifetime": "mdi:battery-minus",
     "inverter_energy_grid_export_day": "mdi:transmission-tower-export",
     "inverter_energy_grid_export_lifetime": "mdi:transmission-tower-export",
     "inverter_energy_grid_import_day": "mdi:transmission-tower-import",

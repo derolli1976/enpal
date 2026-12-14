@@ -256,6 +256,7 @@ class EnpalInfluxClient(EnpalApiClient):
         from ..const import (
             DEFAULT_UNITS,
             DEVICE_CLASS_OVERRIDES,
+            OFFICIAL_KEY_GROUPS,
             SENSOR_KEY_ALIASES,
             SENSOR_KEY_GROUPS,
             UNIT_DEVICE_CLASS_MAP,
@@ -277,7 +278,8 @@ class EnpalInfluxClient(EnpalApiClient):
                 continue
             key = SENSOR_KEY_ALIASES.get(raw_key, raw_key)
             group = (
-                SENSOR_KEY_GROUPS.get(raw_key)
+                OFFICIAL_KEY_GROUPS.get(raw_key)
+                or SENSOR_KEY_GROUPS.get(raw_key)
                 or SENSOR_KEY_GROUPS.get(key)
                 or MEASUREMENT_GROUPS.get(row.get("_measurement", ""))
                 or "Uncategorized"

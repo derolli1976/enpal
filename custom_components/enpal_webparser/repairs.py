@@ -25,13 +25,23 @@ import voluptuous as vol
 
 from homeassistant import data_entry_flow
 from homeassistant.components.repairs import RepairsFlow
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 
 from .api.enpal_api_client import EnpalApiError, host_from_url, parse_psk
 from .config_flow import get_wallbox_source_options, wallbox_source_selector
 from .const import CONF_PSK, DATA_SOURCE_ENPAL_API, DEFAULT_URL
 from .enpal_api_flow import EnpalApiPskFlowMixin, async_test_psk, entry_data_with_psk
 from .enpal_api_offer import ISSUE_PREFIX as ENPAL_API_ISSUE_PREFIX
+
+# Unique ids that the Enpal API gives a new id: the battery lifetime counters
+# sit on the Inverter card of firmware 8.50 to 8.52, the API puts them on the
+# battery (energy_battery_*_lifetime) like the 8.53 page.
+IDS_CHANGED_BY_ENPAL_API = (
+    "inverter_energy_battery_charge_lifetime",
+    "inverter_energy_battery_discharge_lifetime",
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -139,10 +149,29 @@ class EnpalApiAvailableRepairFlow(EnpalApiPskFlowMixin, RepairsFlow):
     def _entry(self):
         return self.hass.config_entries.async_get_entry(self._entry_id)
 
+    def _entities_getting_new_ids(self, entry) -> list[str]:
+        """Entity ids in use now that the Enpal API replaces by new ones."""
+        registry = er.async_get(self.hass)
+        changed = []
+        for reg_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if reg_entry.unique_id not in IDS_CHANGED_BY_ENPAL_API:
+                continue
+            state = self.hass.states.get(reg_entry.entity_id)
+            # Left over from an earlier data source: not in use, no hint.
+            if state is None or state.state == STATE_UNAVAILABLE:
+                continue
+            changed.append(reg_entry.entity_id)
+        return sorted(changed)
+
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> data_entry_flow.FlowResult:
         return await self.async_step_confirm()
+
+    async def async_step_confirm_new_ids(
+        self, user_input: dict[str, Any] | None = None
+    ) -> data_entry_flow.FlowResult:
+        return await self.async_step_confirm(user_input)
 
     async def async_step_confirm(
         self, user_input: dict[str, Any] | None = None
@@ -165,6 +194,16 @@ class EnpalApiAvailableRepairFlow(EnpalApiPskFlowMixin, RepairsFlow):
                     return await self._async_api_psk_done(stored, new_key=False)
             return await self.async_step_api_psk()
 
+        changed = self._entities_getting_new_ids(entry)
+        if changed:
+            return self.async_show_form(
+                step_id="confirm_new_ids",
+                data_schema=vol.Schema({}),
+                description_placeholders={
+                    "firmware_version": self._firmware_version,
+                    "entities": "\n".join(f"- `{entity_id}`" for entity_id in changed),
+                },
+            )
         return self.async_show_form(
             step_id="confirm",
             data_schema=vol.Schema({}),

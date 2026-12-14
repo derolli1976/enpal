@@ -22,6 +22,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from ..const import (
     DEFAULT_UNITS,
     DEVICE_CLASS_OVERRIDES,
+    OFFICIAL_KEY_GROUPS,
     SENSOR_KEY_ALIASES,
     SENSOR_KEY_GROUPS,
     UNIT_DEVICE_CLASS_MAP,
@@ -69,13 +70,15 @@ SYSTEM_STATE_KEY = "Inverter.System.State"
 def resolve_group(raw_key: str, key: str, device_type: Optional[str]) -> str:
     """Card group for a key.
 
-    Order: raw key in the table, aliased key in the table, device type,
-    fallback. The raw key must come first: ``Power.AC.Phase.A.Inverter``
+    Order: the box's own group where it differs from the old pages
+    (``OFFICIAL_KEY_GROUPS``), raw key in the table, aliased key in the
+    table, device type, fallback. The raw key must come first: ``Power.AC.Phase.A.Inverter``
     belongs to the inverter card while its alias ``Power.AC.Phase.A`` is the
     power-sensor row, and swapping the order would merge both entities.
     """
     return (
-        SENSOR_KEY_GROUPS.get(raw_key)
+        OFFICIAL_KEY_GROUPS.get(raw_key)
+        or SENSOR_KEY_GROUPS.get(raw_key)
         or SENSOR_KEY_GROUPS.get(key)
         or DEVICE_TYPE_GROUPS.get(device_type or "")
         or FALLBACK_GROUP

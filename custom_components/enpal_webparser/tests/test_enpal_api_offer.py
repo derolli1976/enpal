@@ -277,6 +277,51 @@ async def test_flow_explains_first():
     assert result["description_placeholders"] == {"firmware_version": "9.1.0"}
 
 
+def _registry(monkeypatch, flow, entities):
+    """Registry entries (unique_id, entity_id, state) of the entry."""
+    reg = [SimpleNamespace(unique_id=u, entity_id=e) for u, e, _ in entities]
+    states = {e: SimpleNamespace(state=st) for _, e, st in entities if st is not None}
+    monkeypatch.setattr(repairs.er, "async_get", lambda hass: None)
+    monkeypatch.setattr(repairs.er, "async_entries_for_config_entry", lambda r, eid: reg)
+    flow.hass.states.get = states.get
+
+
+@pytest.mark.asyncio
+async def test_flow_lists_battery_counters_that_get_new_ids(monkeypatch):
+    flow = _flow(_entry())
+    _registry(monkeypatch, flow, [
+        ("inverter_energy_battery_charge_lifetime", "sensor.inverter_energy_battery_charge_lifetime", "8476.15"),
+        ("inverter_energy_battery_discharge_lifetime", "sensor.wr_discharge", "8274.44"),
+        ("inverter_power_dc_total", "sensor.inverter_power_dc_total", "63"),
+    ])
+    result = await flow.async_step_init()
+    assert result["step_id"] == "confirm_new_ids"
+    assert result["description_placeholders"]["entities"] == (
+        "- `sensor.inverter_energy_battery_charge_lifetime`\n- `sensor.wr_discharge`")
+    # Confirming continues like the plain confirm step
+    result = await flow.async_step_confirm_new_ids({})
+    assert result["type"] == "menu" and result["step_id"] == "api_psk"
+
+
+@pytest.mark.asyncio
+async def test_flow_ignores_left_over_battery_entities(monkeypatch):
+    # Unavailable (e.g. from an earlier data source) or without state: no hint
+    flow = _flow(_entry())
+    _registry(monkeypatch, flow, [
+        ("inverter_energy_battery_charge_lifetime", "sensor.a", "unavailable"),
+        ("inverter_energy_battery_discharge_lifetime", "sensor.b", None),
+    ])
+    result = await flow.async_step_init()
+    assert result["step_id"] == "confirm"
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_new_ids_step_is_translated(lang):
+    data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
+    step = data["issues"]["enpal_api_available"]["fix_flow"]["step"]["confirm_new_ids"]
+    assert "{entities}" in step["description"] and "{firmware_version}" in step["description"]
+
+
 @pytest.mark.asyncio
 async def test_flow_without_entry_aborts():
     result = await _flow(None).async_step_confirm()

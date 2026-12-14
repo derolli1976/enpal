@@ -4,7 +4,7 @@ Mit 4.0.0 unterstützt die Integration die neue offizielle lokale Schnittstelle 
 
 Außerdem ist die Integration gründlich überarbeitet. Dabei entfallen einige alte Funktionen, etwa die Auswahl der Sensorgruppen und das Wallbox Add-on, und die Entitäten heißen jetzt nach dem Standard von Home Assistant. Die Integration braucht Home Assistant 2026.10 oder neuer. Deshalb ist 4.0.0 eine neue Hauptversion; was sich ändert, steht unter Kompatibilität.
 
-Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b13 zusammen.
+Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b14 zusammen.
 
 ---
 
@@ -13,10 +13,10 @@ Das Release fasst die Beta-Versionen 3.4.0b1 bis 3.4.0b13 zusammen.
 - Die Box schickt neue Werte von sich aus, etwa alle 5 Sekunden.
 - Die Verbindung ist verschlüsselt und mit einem Schlüssel geschützt.
 - Du bekommst alle Werte der Box, auch die, die auf der Weboberfläche ausgeblendet sind.
-- Entity-IDs, Historie, Statistiken und Energy Dashboard bleiben erhalten.
+- Entity-IDs, Historie, Statistiken und Energy Dashboard bleiben erhalten. Ausnahme sind die Lebenszeitzähler der Batterie, wenn deine Box sie bisher am Wechselrichter zeigte (siehe Kompatibilität).
 - Die Wallbox (Start, Stopp, Lademodus) läuft über dieselbe Verbindung.
 - Meldet die Box einen Wert kurz als fehlend, behält die Integration bis zu 60 Sekunden den letzten Wert. So flackert z. B. der Zähler für den Netzbezug nicht, den manche Boxen bei höherem Bezug immer wieder kurz verwerfen.
-- Liefert die Box den Gesamtverbrauch nicht (Anlagen mit Huawei-Wechselrichter), berechnet die Integration ihn wie die Weboberfläche der Box: Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung. Der Zähler sinkt dabei nie, auch wenn die Box zwischendurch einzelne eigene Werte schickt, damit das Energy Dashboard keine Sprünge zeigt.
+- Liefert die Box den Gesamtverbrauch nicht (Anlagen mit Huawei-Wechselrichter), berechnet die Integration ihn wie die Weboberfläche der Box: Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung. Einzelne Werte, die die Box trotzdem ab und zu schickt, übernimmt sie nicht. Auf Firmware 8.53 ist der Gesamtverbrauch der Box im Dezember 2026 um rund 2660 kWh gesprungen und dann stehen geblieben. Der Tageszähler und die übrigen Zähler liefen richtig weiter.
 
 In der Auswahl der Datenquelle ist die Enpal API noch als Beta gekennzeichnet, bis sie auf mehr Boxen im Einsatz ist.
 
@@ -65,7 +65,10 @@ _Wird nach Abschluss der Tests ergänzt._
 
 ## 🔄 Kompatibilität
 
-- Keine Änderungen an Entity-IDs, auch nicht bei neuen Installationen.
+- Keine Änderungen an Entity-IDs, auch nicht bei neuen Installationen. Ausnahme sind die beiden Lebenszeitzähler der Batterie und die EEBUS-Werte über die Enpal API.
+- **Batterie-Lebenszeitzähler:** Die Enpal API und die Weboberfläche ab Firmware 8.53 ordnen Ladung und Entladung der Batterie zu. Die Integration folgt dieser Zuordnung, die Entitäten heißen dann `sensor.battery_energy_charge_lifetime` und `sensor.battery_energy_discharge_lifetime`. Neue Entitäten bekommst du mit InfluxDB, mit einer Beta der Enpal API und beim Wechsel auf die Enpal API, wenn die Zähler bisher `sensor.inverter_energy_battery_*_lifetime` hießen. Mit WebSocket und HTML bleiben die IDs, wie sie sind. Die alten Entitäten werden `unavailable`. Trage die neuen im Energy Dashboard ein. Die Reparatur "Enpal API verfügbar" nennt dir vor der Umstellung die betroffenen Entitäten.
+- **EEBUS-Werte über die Enpal API** heißen wie im WebSocket-Modus `sensor.iotedgedevice_eebus_*` statt `sensor.controlbox_eebus_*`.
+- **Gesamtverbrauch nach der Umstellung auf die Enpal API:** Hat deine Box einen falschen, eingefrorenen Gesamtverbrauch geliefert, fällt der Zähler einmal auf den berechneten Wert. Home Assistant bucht das als negativen Verbrauch in dieser Stunde. Unter **Entwicklerwerkzeuge → Statistiken** kannst du den Wert dieser Stunde korrigieren.
 - **Neue Anzeigenamen:** Home Assistant setzt den Gerätenamen vor den Namen der Entität. Dashboards und Karten ohne eigene Namen zeigen die neuen Namen. Selbst vergebene Namen bleiben.
 - **Nur noch eine Enpal Box** pro Home Assistant. Vorhandene Einträge bleiben unverändert.
 - Ist die Box nicht erreichbar, werden die Entitäten nach drei Abfrageintervallen `unavailable`.

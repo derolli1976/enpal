@@ -222,6 +222,9 @@ class EnpalLocalApiClient(EnpalApiClient):
         # go down when its terms arrive at slightly different times.
         self._consumption_floor: Optional[float] = None
         self._consumption_logged = False
+        # Set once the box reports the total consumption as unsupported: its
+        # occasional `available` values are then ignored (see below).
+        self._consumption_unsupported = False
         self._first_values_at: Optional[float] = None
         self._last_values_at: float = 0.0
         # Set by the `values` message that completes the initial snapshot.
@@ -647,11 +650,19 @@ class EnpalLocalApiClient(EnpalApiClient):
         """
         raw = self._raw.get(CONSUMPTION_LIFETIME_KEY)
         previous = self._sensors_by_key.get(CONSUMPTION_LIFETIME_KEY)
-        box_total = _value_kwh(raw) if raw is not None and _is_available(raw) else None
+        if (raw is not None and raw.get("status") in _STATUS_NOT_PRESENT
+                and not self._consumption_unsupported):
+            # Huawei based boxes report the value as unsupported and still
+            # send it as available now and then. That value can jump and then
+            # freeze (firmware 8.53, Dec 2026: +2660 kWh, then constant), so
+            # from now on only the calculation counts, and a floor taken from
+            # a box value no longer holds it.
+            self._consumption_unsupported = True
+            self._consumption_floor = None
+        box_total = (_value_kwh(raw) if raw is not None and _is_available(raw)
+                     and not self._consumption_unsupported else None)
         if box_total is not None:
-            # Some boxes (e.g. Huawei) send the value only now and then and
-            # report it as unsupported in between; it shares the floor with
-            # the calculation so the counter never steps back between both.
+            # Boxes that send the value all the time: it is taken as is.
             total = round(box_total, 2)
             stamp = raw.get("timestamp")
             device_type = raw.get("deviceType") or "site"

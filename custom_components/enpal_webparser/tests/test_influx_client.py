@@ -89,7 +89,9 @@ def test_junk_and_duplicates_are_dropped(client, rows):
     # duplicates collapse: Energy.Battery.Charge.Lifetime (battery+inverter),
     # Power.AC.Phase.A(.Inverter) via alias, Power.DC.Total(.Huawei)
     assert len(ids) == len(set(ids))
-    assert ids.count("inverter_energy_battery_charge_lifetime") == 1
+    # Battery card as on the 8.53 page and in the Enpal API
+    assert ids.count("energy_battery_charge_lifetime") == 1
+    assert "inverter_energy_battery_charge_lifetime" not in ids
 
 
 def test_alias_maps_to_historic_entity_id(sensors_by_id):
