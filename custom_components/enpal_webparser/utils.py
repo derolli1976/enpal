@@ -474,6 +474,10 @@ def parse_timestamp(raw: Optional[str]) -> Optional[str]:
         return raw
 
 
+# Per-phase PowerSensor readings: Current/Power.AC/Voltage.Phase.A/B/C.
+_PHASE_READING_RE = re.compile(r"(current|power_ac|voltage)_phase_([abc])")
+
+
 def add_calculated_current_sensors(sensors: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Calculate missing PowerSensor current sensors from power and voltage.
     
@@ -489,58 +493,31 @@ def add_calculated_current_sensors(sensors: List[Dict[str, Any]]) -> List[Dict[s
     Returns:
         Updated sensor list with calculated current sensors added (if missing)
     """
-    # First, check if current sensors already exist
+    # Current readings the box provides itself, and the power and voltage
+    # readings per phase (a later reading of the same phase wins).
     existing_current_sensors = set()
+    power_sensors: Dict[str, Dict[str, Any]] = {}
+    voltage_sensors: Dict[str, Dict[str, Any]] = {}
     for sensor in sensors:
-        name = sensor.get("name", "")
-        group = sensor.get("group", "")
-        
-        if group == "PowerSensor":
-            sensor_id = make_id(name)
-            # Check for existing current sensors
-            if "current_phase_a" in sensor_id:
-                existing_current_sensors.add("a")
-            elif "current_phase_b" in sensor_id:
-                existing_current_sensors.add("b")
-            elif "current_phase_c" in sensor_id:
-                existing_current_sensors.add("c")
-    
+        if sensor.get("group", "") != "PowerSensor":
+            continue
+        match = _PHASE_READING_RE.search(make_id(sensor.get("name", "")))
+        if match is None:
+            continue
+        kind, phase = match.groups()
+        if kind == "current":
+            existing_current_sensors.add(phase)
+        elif kind == "power_ac":
+            power_sensors[phase] = sensor
+        else:
+            voltage_sensors[phase] = sensor
+
     # If all current sensors already exist, skip calculation
     if len(existing_current_sensors) == 3:
         _LOGGER.debug(
             "[Enpal] PowerSensor current sensors already provided by Enpal box, skipping calculation"
         )
         return sensors
-    
-    # Find power and voltage values for each phase
-    power_sensors = {}
-    voltage_sensors = {}
-    
-    for sensor in sensors:
-        name = sensor.get("name", "")
-        group = sensor.get("group", "")
-        
-        # Only process PowerSensor group
-        if group != "PowerSensor":
-            continue
-        
-        # Generate a normalized ID from the name for matching
-        sensor_id = make_id(name)
-        
-        # Collect power values (Power.AC.Phase.A/B/C)
-        if "power_ac_phase_a" in sensor_id:
-            power_sensors["a"] = sensor
-        elif "power_ac_phase_b" in sensor_id:
-            power_sensors["b"] = sensor
-        elif "power_ac_phase_c" in sensor_id:
-            power_sensors["c"] = sensor
-        # Collect voltage values (Voltage.Phase.A/B/C)
-        elif "voltage_phase_a" in sensor_id:
-            voltage_sensors["a"] = sensor
-        elif "voltage_phase_b" in sensor_id:
-            voltage_sensors["b"] = sensor
-        elif "voltage_phase_c" in sensor_id:
-            voltage_sensors["c"] = sensor
     
     # Calculate current for each phase where both power and voltage are available
     calculated_count = 0

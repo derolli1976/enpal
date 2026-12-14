@@ -498,15 +498,10 @@ async def process_user_input(hass, user_input: dict[str, Any]) -> tuple[dict[str
             return None, errors
 
     return {
-        "url": url_checked,
-        "interval": user_input["interval"],
-        "use_wallbox": user_input.get("use_wallbox", False),
-        "data_source": data_source,
+        **build_entry_options(url_checked, user_input, data_source),
+        # Only the options form offers the wallbox sources.
         "wallbox_mode_source": user_input.get("wallbox_mode_source", "auto"),
         "wallbox_status_source": user_input.get("wallbox_status_source", "auto"),
-        "influx_token": user_input.get("influx_token", ""),
-        "influx_org": user_input.get("influx_org", "enpal"),
-        "influx_bucket": user_input.get("influx_bucket", "solar"),
     }, {}
 
 
