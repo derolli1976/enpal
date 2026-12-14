@@ -36,18 +36,13 @@ from .const import (
 from .devices import async_setup_devices
 from .enpal_api_offer import async_start_enpal_api_check
 from .runtime import EnpalConfigEntry, EnpalRuntimeData, entry_runtime
+from .utils import box_base_url
 from .sensor import async_prepare_coordinator
 from .wallbox_api import EnpalApiWallboxClient, WallboxApiClient
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def _get_enpal_base_url(options: dict) -> str:
-    """Derive the Enpal Box base URL from the configured deviceMessages URL."""
-    url = options.get("url", "")
-    return url.replace("/deviceMessages", "").rstrip("/")
 
 
 async def _async_start_enpal_api(hass: HomeAssistant, entry: ConfigEntry):
@@ -67,7 +62,7 @@ async def _async_start_enpal_api(hass: HomeAssistant, entry: ConfigEntry):
 
     client = EnpalLocalApiClient(
         async_get_clientsession(hass),
-        _get_enpal_base_url(entry.options),
+        box_base_url(entry.options.get("url", "")),
         psk,
         on_keys=make_key_tracker(hass, entry.entry_id),
     )
@@ -149,7 +144,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry) -> boo
 
     # Create shared wallbox client for all wallbox platforms
     if use_wallbox:
-        enpal_base_url = _get_enpal_base_url(entry.options)
+        enpal_base_url = box_base_url(entry.options.get("url", ""))
 
         if api_client is not None:
             # Enpal API: control runs over the same encrypted session.

@@ -28,11 +28,18 @@ from .const import (
     DEFAULT_UNITS,
     DEVICE_CLASS_OVERRIDES,
     ENPAL_TIMESTAMP_FORMAT,
+    NUMERIC_DEVICE_CLASSES,
     SENSOR_KEY_ALIASES,
     UNIT_DEVICE_CLASS_MAP,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def box_base_url(url: str) -> str:
+    """'http://ip/deviceMessages' -> 'http://ip' (the stored URL keeps its
+    historic form; only the HTML and WebSocket modes read that page)."""
+    return url.replace("/deviceMessages", "").rstrip("/")
 
 # --- Inverter System State Bit-Definitionen ---
 # Fallback labels (Huawei "State 1" register) for blobs that carry no per-bit
@@ -300,11 +307,7 @@ def normalize_value_and_unit(
     """
 
     # determine if the context is suggesting a numeric value
-    numeric_device_classes = {
-        "energy", "power", "voltage", "current", "temperature",
-        "frequency", "battery", "humidity", "pressure"
-    }
-    numeric_context = (unit is not None) or (device_class in numeric_device_classes) or is_strict_number(value_raw)
+    numeric_context = (unit is not None) or (device_class in NUMERIC_DEVICE_CLASSES) or is_strict_number(value_raw)
 
     if not numeric_context:
         # not a numeric context, return raw value and no unit

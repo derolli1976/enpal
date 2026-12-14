@@ -27,13 +27,17 @@ from .devices import EnpalDeviceEntity
 from .last_known_data import STALE_KEY
 from .utils import make_id
 from .wallbox_api import WALLBOX_STATUS_UNIQUE_ID, wallbox_sensor_entity_id
-from .const import ICON_MAP, STATE_CLASS_OVERRIDES
+from .const import ICON_MAP, NUMERIC_DEVICE_CLASSES, STATE_CLASS_OVERRIDES
 
 import logging
 import re
 import time
 
 _LOGGER = logging.getLogger(__name__)
+
+# Numeric sensors default to the state class "measurement"; energy counters
+# get their own state class (EnpalEnergySensor).
+_MEASUREMENT_DEVICE_CLASSES = NUMERIC_DEVICE_CLASSES - {"energy"}
 
 
 def _display_name(name: str, group: str) -> str:
@@ -88,12 +92,8 @@ class EnpalBaseSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity, Restor
         self._attr_state_class = self._sensor.get("state_class")
 
         # measurement state class for numeric sensors if not explicitly set
-        numeric_device_classes = {
-            "power", "voltage", "current", "temperature", "frequency",
-            "battery", "humidity", "pressure"
-        }
         if self._attr_state_class is None:
-            if device_class in numeric_device_classes or self._attr_native_unit_of_measurement in {"W","kW","V","A","Hz","°C","%"}:
+            if device_class in _MEASUREMENT_DEVICE_CLASSES or self._attr_native_unit_of_measurement in {"W","kW","V","A","Hz","°C","%"}:
                 self._attr_state_class = "measurement"
 
         # custom overrides for state class if specified

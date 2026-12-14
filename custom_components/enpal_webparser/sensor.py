@@ -45,7 +45,7 @@ from .last_known_data import MAX_STALE_INTERVALS, STALE_KEY, LastKnownData, mark
 from .runtime import EnpalConfigEntry
 from .wallbox_api import WALLBOX_MODE_UNIQUE_ID, WALLBOX_STATUS_UNIQUE_ID
 
-from .utils import firmware_supports_websocket, make_id
+from .utils import box_base_url, firmware_supports_websocket, make_id
 
 from .api import (
     EnpalApiClient,
@@ -183,7 +183,7 @@ async def async_prepare_coordinator(hass: HomeAssistant, entry: EnpalConfigEntry
     # Create API client based on data source
     # Extract base URL (without /deviceMessages) for both clients
     api_client: EnpalApiClient
-    base_url = url.replace("/deviceMessages", "").rstrip("/")
+    base_url = box_base_url(url)
     
     runtime = entry.runtime_data
     entry_api_client = runtime.api_client

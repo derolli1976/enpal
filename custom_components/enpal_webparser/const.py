@@ -93,6 +93,14 @@ WALLBOX_MODE_MAP = {
 }
 
 # Charge mode names of other sources: "fast" (Enpal API) means "Full"
+# Device classes of sensors that hold numbers, even when the value comes
+# without a unit (parsers, WebSocket patching). For the default state class
+# "measurement" energy is left out (see entity_factory).
+NUMERIC_DEVICE_CLASSES = frozenset({
+    "energy", "power", "voltage", "current", "temperature",
+    "frequency", "battery", "humidity", "pressure",
+})
+
 WALLBOX_LEGACY_MODE_MAP = {
     "fast": "full",
 }
