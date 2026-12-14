@@ -93,6 +93,34 @@ async def _async_start_enpal_api(hass: HomeAssistant, entry: ConfigEntry):
     return client
 
 
+# Options without effect since 3.4.0b6/b8 (group selection, HTTP timeout);
+# version 1.2 of the config entry no longer has them.
+_STALE_OPTIONS = ("groups", "excluded_groups", "timeout")
+
+
+def migrate_options(options: dict) -> dict:
+    """Options of a version 1.1 config entry in the form of version 1.2."""
+    new_options = {key: value for key, value in options.items() if key not in _STALE_OPTIONS}
+    # Entries from before the data source choice read the HTML page.
+    new_options.setdefault("data_source", "html")
+    if "use_wallbox_addon" in new_options:
+        new_options["use_wallbox"] = new_options.pop("use_wallbox_addon")
+    return new_options
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Bring a config entry to version 1.2 (removes the stale options)."""
+    if entry.version > 1:
+        # Written by a newer version of the integration.
+        return False
+    if entry.minor_version < 2:
+        hass.config_entries.async_update_entry(
+            entry, options=migrate_options(dict(entry.options)), minor_version=2
+        )
+        _LOGGER.info("[Enpal] Config entry %s migrated to version 1.2", entry.entry_id)
+    return True
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     _LOGGER.info("[Enpal] async_setup called during Home Assistant startup")
     return True
@@ -100,20 +128,6 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry) -> bool:
     _LOGGER.info("[Enpal] async_setup_entry started for entry_id: %s", entry.entry_id)
-
-    # Migration: Update existing config options
-    new_options = dict(entry.options)
-    needs_update = False
-    if "data_source" not in new_options:
-        _LOGGER.info("[Enpal] Migrating existing config - setting data_source to 'html'")
-        new_options["data_source"] = "html"
-        needs_update = True
-    # Rename use_wallbox_addon -> use_wallbox
-    if "use_wallbox_addon" in new_options:
-        new_options["use_wallbox"] = new_options.pop("use_wallbox_addon")
-        needs_update = True
-    if needs_update:
-        hass.config_entries.async_update_entry(entry, options=new_options)
 
     main_device_id = async_setup_devices(hass, entry)
 

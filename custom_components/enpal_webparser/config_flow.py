@@ -531,6 +531,9 @@ def build_entry_options(url: str, user_input: dict[str, Any], data_source: str) 
 
 class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    # 1.2: without the options groups, excluded_groups and timeout
+    # (see async_migrate_entry).
+    MINOR_VERSION = 2
 
     def __init__(self):
         """Initialize the config flow."""
