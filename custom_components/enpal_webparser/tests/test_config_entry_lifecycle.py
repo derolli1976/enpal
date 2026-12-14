@@ -10,6 +10,7 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
 import custom_components.enpal_webparser as integration
+from custom_components.enpal_webparser import coordinator as coordinator_module
 from custom_components.enpal_webparser import last_known_data, sensor
 from custom_components.enpal_webparser.const import DOMAIN
 from custom_components.enpal_webparser.runtime import EnpalRuntimeData
@@ -110,7 +111,9 @@ def runtime(monkeypatch):
     state.api_check = Mock()
     monkeypatch.setattr(integration, "async_start_enpal_api_check", state.api_check)
     monkeypatch.setattr(integration, "WallboxApiClient", Client)
-    monkeypatch.setattr(sensor, "EnpalWebSocketClient", Client)
+    monkeypatch.setattr(coordinator_module, "EnpalWebSocketClient", Client)
+    # The main coordinator (coordinator.py) and the wallbox status one (sensor.py).
+    monkeypatch.setattr(coordinator_module, "DataUpdateCoordinator", Coordinator)
     monkeypatch.setattr(sensor, "DataUpdateCoordinator", Coordinator)
     monkeypatch.setattr(sensor.ir, "async_delete_issue", Mock())
     monkeypatch.setattr(sensor, "_find_wallbox_source", Mock(return_value="wallbox_energy"))

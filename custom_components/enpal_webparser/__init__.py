@@ -37,7 +37,7 @@ from .devices import async_setup_devices
 from .enpal_api_offer import async_start_enpal_api_check
 from .runtime import EnpalConfigEntry, EnpalRuntimeData, entry_runtime
 from .utils import box_base_url
-from .sensor import async_prepare_coordinator
+from .coordinator import async_prepare_coordinator
 from .wallbox_api import EnpalApiWallboxClient, WallboxApiClient
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
