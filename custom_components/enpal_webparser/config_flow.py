@@ -358,15 +358,29 @@ def get_firmware_warning(hass, version: str | None) -> str:
     )
 
 
+def _with_stored_sources(options: dict[str, str], entry) -> dict[str, str]:
+    """Add the wallbox sources stored in *entry* that the box did not list.
+
+    Without them a dropdown falls back to "auto", and saving the form would
+    overwrite the stored source (for example one picked in the repair flow).
+    """
+    if entry is not None:
+        for key in ("wallbox_mode_source", "wallbox_status_source"):
+            stored = entry.options.get(key)
+            if stored and stored not in options:
+                options[stored] = stored
+    return options
+
+
 async def get_wallbox_source_options(
     hass, url: str, entry_id: str | None = None
 ) -> dict[str, str]:
     """Fetch the live Wallbox-group sensors and build selector options.
 
     Returns a mapping of make_id key -> human readable label, always including an
-    "auto" entry. Falls back to just {"auto": ...} if the box is unreachable or
-    exposes no wallbox sensors (e.g. older firmware). An entry running on the
-    Enpal API takes the sensors from its client instead of /deviceMessages.
+    "auto" entry and the sources stored in the entry. Without the box (or on
+    older firmware without wallbox sensors) only those remain. An entry running
+    on the Enpal API takes the sensors from its client instead of /deviceMessages.
     """
     options: dict[str, str] = {"auto": "Auto-detect (recommended)"}
     entry = hass.config_entries.async_get_entry(entry_id) if entry_id else None
@@ -380,7 +394,7 @@ async def get_wallbox_source_options(
             key = make_id(name)
             if key and sensor.get("group") == "Wallbox":
                 options[key] = name
-        return options
+        return _with_stored_sources(options, entry)
     try:
         session = async_get_clientsession(hass)
         async with session.get(url, timeout=30) as response:
@@ -395,7 +409,7 @@ async def get_wallbox_source_options(
                 options[key] = name
     except Exception as e:
         _LOGGER.debug("[Enpal] Could not fetch wallbox source options: %s", e)
-    return options
+    return _with_stored_sources(options, entry)
 
 
 def get_form_schema(
@@ -453,7 +467,15 @@ def get_form_schema(
     return vol.Schema(schema)
 
 
-async def process_user_input(hass, user_input: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, str]]:
+async def process_user_input(
+    hass, user_input: dict[str, Any], stored: dict[str, Any] | None = None
+) -> tuple[dict[str, Any] | None, dict[str, str]]:
+    """Check the options form and build the new options.
+
+    *stored* are the current options of the entry: wallbox sources the form
+    did not show (wallbox control was off when it opened) stay as they are.
+    """
+    stored = stored or {}
     errors: dict[str, str] = {}
     url_input = user_input["url"]
     url_checked, error = sanitize_url(url_input)
@@ -495,8 +517,10 @@ async def process_user_input(hass, user_input: dict[str, Any]) -> tuple[dict[str
     return {
         **build_entry_options(url_checked, user_input, data_source),
         # Only the options form offers the wallbox sources.
-        "wallbox_mode_source": user_input.get("wallbox_mode_source", "auto"),
-        "wallbox_status_source": user_input.get("wallbox_status_source", "auto"),
+        "wallbox_mode_source": user_input.get(
+            "wallbox_mode_source", stored.get("wallbox_mode_source", "auto")),
+        "wallbox_status_source": user_input.get(
+            "wallbox_status_source", stored.get("wallbox_status_source", "auto")),
     }, {}
 
 
@@ -899,7 +923,8 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWi
 
         if user_input:
             _LOGGER.debug("[Enpal] OptionsFlow input: %s", redact_options(user_input))
-            result, errors = await process_user_input(self.hass, user_input)
+            result, errors = await process_user_input(
+                self.hass, user_input, stored=dict(self.config_entry.options))
             if result:
                 if result.get("data_source") == DATA_SOURCE_ENPAL_API:
                     action = user_input.get("api_psk_action", "keep")
