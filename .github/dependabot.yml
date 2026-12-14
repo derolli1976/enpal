@@ -1,0 +1,16 @@
+# Keeps the GitHub Actions current. The workflows pin every action to a
+# commit SHA with the version in a comment; Dependabot updates both.
+# GitHub reads this file from the default branch (main).
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # Changes go through dev like every other change.
+    target-branch: "dev"
+    # One pull request for all action updates of a week.
+    groups:
+      github-actions:
+        patterns:
+          - "*"

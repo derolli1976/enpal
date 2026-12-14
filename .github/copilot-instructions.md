@@ -83,7 +83,7 @@ pytest custom_components/enpal_webparser/tests/test_utils.py
 pytest -v
 ```
 
-CI workflows pin every action to a commit SHA with the version in a comment (`uses: actions/checkout@<sha> # v7.0.1`); change both together. Workflows get read access only, unless a job needs more.
+CI workflows pin every action to a commit SHA with the version in a comment (`uses: actions/checkout@<sha> # v7.0.1`); change both together. Dependabot (`.github/dependabot.yml`) proposes the updates weekly as one pull request into `dev`; GitHub reads that file from `main`, so it starts with the next release. Workflows get read access only, unless a job needs more.
 
 Tests need Python 3.14 and Home Assistant 2026.10: `requirements.txt` pins `homeassistant==2026.10.0`, the minimum in `hacs.json` (HACS does not offer the integration to older versions).
 
