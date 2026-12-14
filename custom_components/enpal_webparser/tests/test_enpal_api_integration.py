@@ -26,6 +26,7 @@ from custom_components.enpal_webparser.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from custom_components.enpal_webparser.enpal_api_keys import diff_keys, make_key_tracker
+from custom_components.enpal_webparser.runtime import EnpalRuntimeData
 from custom_components.enpal_webparser.wallbox_api import EnpalApiWallboxClient
 
 from .enpal_api_mock import MockEnpalBox, make_value
@@ -218,6 +219,40 @@ async def test_key_tracker_logs_changes(monkeypatch, caplog):
 # Diagnostics: never the PSK
 # ---------------------------------------------------------------------------
 
+def _diag_entry(name, runtime_data=None):
+    entry = MagicMock()
+    entry.entry_id = name
+    entry.title = name
+    entry.data = {}
+    entry.options = {}
+    if runtime_data is None:
+        del entry.runtime_data  # not loaded: Home Assistant removed it
+    else:
+        entry.runtime_data = runtime_data
+    return entry
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_show_the_sensors_of_their_own_entry():
+    """Two boxes: each entry reports its own coordinator, not the last one set up."""
+    def _runtime(name):
+        coordinator = MagicMock()
+        coordinator.data = [{"name": f"{name} sensor"}]
+        return EnpalRuntimeData(platforms=["sensor"], coordinator=coordinator)
+
+    hass = MagicMock()
+    first = _diag_entry("first", _runtime("first"))
+    _diag_entry("second", _runtime("second"))
+    result = await async_get_config_entry_diagnostics(hass, first)
+    assert result["sensors"] == ["first sensor"]
+
+
+@pytest.mark.asyncio
+async def test_diagnostics_of_an_entry_that_is_not_loaded():
+    result = await async_get_config_entry_diagnostics(MagicMock(), _diag_entry("idle"))
+    assert set(result) == {"entry"}
+
+
 @pytest.mark.asyncio
 async def test_diagnostics_redact_psk_and_values():
     async with _wallbox() as (box, client, wallbox, hass):
@@ -227,7 +262,7 @@ async def test_diagnostics_redact_psk_and_values():
         entry.data = {"use_options_flow": True, "psk": PSK.hex()}
         entry.options = {"data_source": "enpal_api", "influx_token": "secret-token",
                          "url": "http://192.168.1.50/deviceMessages"}
-        hass.data = {"enpal_webparser": {"entry1": {"api_client": client}}}
+        entry.runtime_data = EnpalRuntimeData(platforms=["sensor"], api_client=client)
 
         result = await async_get_config_entry_diagnostics(hass, entry)
         text = repr(result)

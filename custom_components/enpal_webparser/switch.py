@@ -24,9 +24,14 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import DEFAULT_INTERVAL, DOMAIN, wallbox_pending_timeout
+from .const import DEFAULT_INTERVAL, wallbox_pending_timeout
 from .devices import GROUP_WALLBOX, EnpalDeviceEntity
-from .wallbox_api import WallboxApiClient
+from .wallbox_api import (
+    WALLBOX_MODE_UNIQUE_ID,
+    WALLBOX_STATUS_UNIQUE_ID,
+    WallboxApiClient,
+    wallbox_sensor_entity_id,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,8 +41,7 @@ async def async_setup_entry(hass, config_entry, async_add_entities):
         return
 
     # Use shared wallbox client from entry data
-    entry_data = hass.data[DOMAIN].get(config_entry.entry_id, {})
-    api_client = entry_data.get("wallbox_client")
+    api_client = config_entry.runtime_data.wallbox_client
     if api_client is None:
         _LOGGER.error("[Enpal] No wallbox client available, skipping switch setup")
         return
@@ -76,7 +80,7 @@ class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):
         """Automatisch aufgerufen, wenn die Entität registriert wird."""
         self.async_on_remove(async_track_state_change_event(
             self._hass,
-            "sensor.wallbox_status",
+            wallbox_sensor_entity_id(self._hass, WALLBOX_STATUS_UNIQUE_ID),
             self._handle_wallbox_status_change
         ))
         await self.async_update()
@@ -108,7 +112,9 @@ class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):
 
     async def async_update(self):
         self._expire_pending()
-        status_entity = self._hass.states.get("sensor.wallbox_status")
+        status_entity = self._hass.states.get(
+            wallbox_sensor_entity_id(self._hass, WALLBOX_STATUS_UNIQUE_ID)
+        )
         if not status_entity or status_entity.state in ("unavailable", "unknown", None):
             # Expected during startup: the switch platform is set up before the
             # sensor platform has created sensor.wallbox_status (the WebSocket
@@ -149,8 +155,8 @@ class EnpalWallboxSwitch(EnpalDeviceEntity, SwitchEntity):
             success = await self._api_client.call_and_refresh_sensors(
                 action,
                 sensor_entities=[
-                    "sensor.wallbox_status",
-                    "sensor.wallbox_lademodus"
+                    wallbox_sensor_entity_id(self._hass, WALLBOX_STATUS_UNIQUE_ID),
+                    wallbox_sensor_entity_id(self._hass, WALLBOX_MODE_UNIQUE_ID),
                 ]
             )
         except HomeAssistantError:

@@ -11,6 +11,7 @@
 import asyncio
 import json
 import os
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, Mock
 
@@ -513,8 +514,12 @@ async def test_wallbox_sources_from_api_client_without_http():
         {"name": "Wallbox: Mode Charge Connector 1", "group": "Wallbox"},
         {"name": "Inverter: Power DC Total", "group": "Inverter"},
     ]
+    from custom_components.enpal_webparser.runtime import EnpalRuntimeData
+
     hass = MagicMock()
-    hass.data = {"enpal_webparser": {"e1": {"api_client": client}}}
+    hass.config_entries.async_get_entry.return_value = SimpleNamespace(
+        runtime_data=EnpalRuntimeData(platforms=["sensor"], api_client=client)
+    )
     options = await get_wallbox_source_options(hass, "http://unused/deviceMessages", "e1")
     assert set(options) == {"auto", "status_wallbox_connector_1", "wallbox_mode_charge_connector_1"}
 
@@ -813,8 +818,12 @@ async def test_wallbox_sources_ignore_other_clients(monkeypatch):
     class _OtherClient:  # e.g. the WebSocket client, no sensors()
         pass
 
+    from custom_components.enpal_webparser.runtime import EnpalRuntimeData
+
     hass = MagicMock()
-    hass.data = {"enpal_webparser": {"e1": {"api_client": _OtherClient()}}}
+    hass.config_entries.async_get_entry.return_value = SimpleNamespace(
+        runtime_data=EnpalRuntimeData(platforms=["sensor"], api_client=_OtherClient())
+    )
     monkeypatch.setattr(config_flow, "async_get_clientsession", lambda h: MagicMock(
         get=MagicMock(side_effect=RuntimeError("no network in test"))))
     options = await config_flow.get_wallbox_source_options(hass, "http://x/deviceMessages", "e1")

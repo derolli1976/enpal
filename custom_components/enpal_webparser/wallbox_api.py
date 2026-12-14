@@ -27,8 +27,28 @@ from typing import Optional
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+
+# Unique ids of the wallbox mode and status sensors (sensor.py). Switch,
+# select, buttons and the wallbox power sensor follow these entities. Users
+# can rename them, so their entity ids are looked up in the registry.
+WALLBOX_MODE_UNIQUE_ID = "wallbox_mode"
+WALLBOX_STATUS_UNIQUE_ID = "wallbox_status"
+_DEFAULT_ENTITY_IDS = {
+    WALLBOX_MODE_UNIQUE_ID: "sensor.wallbox_lademodus",
+    WALLBOX_STATUS_UNIQUE_ID: "sensor.wallbox_status",
+}
+
+
+def wallbox_sensor_entity_id(hass: HomeAssistant, unique_id: str) -> str:
+    """Entity id of a wallbox sensor; its default before it is registered."""
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, unique_id)
+    return entity_id or _DEFAULT_ENTITY_IDS[unique_id]
 
 
 class WallboxApiClient:
@@ -68,7 +88,9 @@ class WallboxApiClient:
         from .api.wallbox_client import WallboxBlazorClient
 
         if self._blazor_client is None:
-            self._blazor_client = WallboxBlazorClient(self._enpal_base_url)
+            self._blazor_client = WallboxBlazorClient(
+                self._enpal_base_url, http_session=async_get_clientsession(self._hass)
+            )
 
         return await self._blazor_client.ensure_fresh_connection()
 

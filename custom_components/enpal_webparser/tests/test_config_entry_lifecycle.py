@@ -12,6 +12,7 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 import custom_components.enpal_webparser as integration
 from custom_components.enpal_webparser import last_known_data, sensor
 from custom_components.enpal_webparser.const import DOMAIN
+from custom_components.enpal_webparser.runtime import EnpalRuntimeData
 
 
 @pytest.fixture
@@ -136,7 +137,8 @@ async def test_connection_failure_does_not_register_platforms(runtime):
     runtime.hass.config_entries.async_forward_entry_setups.assert_not_awaited()
     assert all(client.closed for client in runtime.clients)
     assert all(coordinator.stopped for coordinator in runtime.coordinators)
-    assert runtime.entry.entry_id not in runtime.hass.data[DOMAIN]
+    assert runtime.entry.runtime_data.coordinator is None
+    assert runtime.entry.runtime_data.api_client is None
 
 
 @pytest.mark.asyncio
@@ -146,7 +148,7 @@ async def test_first_fetch_precedes_platform_registration(runtime):
     assert runtime.events.index("fetch") < runtime.events.index("forward")
     assert runtime.events.count("fetch") == 1
     assert runtime.events.count("connect") == 1
-    coordinator = runtime.hass.data[DOMAIN][runtime.entry.entry_id]["coordinator"]
+    coordinator = runtime.entry.runtime_data.coordinator
     assert runtime.entities[0] == ("wallbox_energy", coordinator)
 
 
@@ -180,7 +182,7 @@ async def test_successful_retry_after_connection_failure(runtime):
     runtime.fail_connect = False
 
     assert await integration.async_setup_entry(runtime.hass, runtime.entry)
-    coordinator = runtime.hass.data[DOMAIN][runtime.entry.entry_id]["coordinator"]
+    coordinator = runtime.entry.runtime_data.coordinator
     assert coordinator.data
 
 
@@ -192,8 +194,8 @@ async def test_unload_stops_polling_before_closing_clients(runtime):
     assert await integration.async_unload_entry(runtime.hass, runtime.entry)
     assert runtime.events.index("unload") < runtime.events.index("shutdown")
     assert runtime.events.index("shutdown") < runtime.events.index("close")
-    assert runtime.entry.entry_id not in runtime.hass.data[DOMAIN]
-    assert "coordinator" not in runtime.hass.data[DOMAIN]
+    assert runtime.entry.runtime_data.coordinator is None
+    assert runtime.entry.runtime_data.wallbox_client is None
 
 
 @pytest.mark.asyncio
@@ -211,30 +213,30 @@ async def test_unload_does_not_close_another_entry(runtime):
     await integration.async_setup_entry(runtime.hass, runtime.entry)
     other_client = runtime.new_client()
     other_coordinator = SimpleNamespace(async_shutdown=AsyncMock())
-    domain_data = runtime.hass.data[DOMAIN]
-    domain_data["another-entry"] = {
-        "api_client": other_client, "coordinator": other_coordinator,
-    }
-    domain_data["coordinator"] = other_coordinator
+    other_entry = SimpleNamespace(
+        entry_id="another-entry",
+        runtime_data=EnpalRuntimeData(
+            platforms=["sensor"], api_client=other_client, coordinator=other_coordinator
+        ),
+    )
 
     assert await integration.async_unload_entry(runtime.hass, runtime.entry)
     assert not other_client.closed
     other_coordinator.async_shutdown.assert_not_awaited()
-    assert domain_data["coordinator"] is other_coordinator
-    assert "another-entry" in domain_data
+    assert other_entry.runtime_data.coordinator is other_coordinator
 
 
 @pytest.mark.asyncio
 async def test_update_without_values_counts_as_failed(runtime):
     """An empty page or query must not replace the values (entities would freeze)."""
     assert await integration.async_setup_entry(runtime.hass, runtime.entry)
-    entry_data = runtime.hass.data[DOMAIN][runtime.entry.entry_id]
-    coordinator = entry_data["coordinator"]
+    runtime_data = runtime.entry.runtime_data
+    coordinator = runtime_data.coordinator
 
     async def empty_fetch():
         return {"sensors": [], "source": "websocket"}
 
-    entry_data["api_client"].fetch_data = empty_fetch
+    runtime_data.api_client.fetch_data = empty_fetch
     stale = await coordinator.update_method()
     assert [(s["value"], s["stale"]) for s in stale] == [(100.0, True)]
 
@@ -267,9 +269,8 @@ async def test_short_outage_keeps_flagged_values_then_fails(runtime, monkeypatch
         last_known_data, "time", SimpleNamespace(monotonic=lambda: clock["t"])
     )
     assert await integration.async_setup_entry(runtime.hass, runtime.entry)
-    entry_data = runtime.hass.data[DOMAIN][runtime.entry.entry_id]
-    coordinator = entry_data["coordinator"]
-    client = entry_data["api_client"]
+    coordinator = runtime.entry.runtime_data.coordinator
+    client = runtime.entry.runtime_data.api_client
 
     async def broken_fetch():
         raise ConnectionError("box unreachable")

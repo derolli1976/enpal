@@ -1,6 +1,6 @@
 """HTML client for Enpal Box using existing HTML parser"""
 import logging
-from typing import Dict
+from typing import Dict, Optional
 import aiohttp
 
 from ..utils import parse_enpal_html_sensors, parse_firmware_version
@@ -12,15 +12,18 @@ _LOGGER = logging.getLogger(__name__)
 class EnpalHtmlClient(EnpalApiClient):
     """HTML parser client for Enpal Box (legacy/fallback mode)"""
     
-    def __init__(self, base_url: str):
+    def __init__(self, base_url: str, session: Optional[aiohttp.ClientSession] = None):
         """
         Initialize HTML client.
         
         Args:
             base_url: Base URL of Enpal Box (e.g., http://192.168.1.100)
+            session: Shared session of Home Assistant. Without one (tests,
+                scripts) the client opens and closes a session of its own.
         """
         self.base_url = base_url.rstrip('/')
-        self.session: aiohttp.ClientSession = None
+        self._shared_session = session
+        self.session: Optional[aiohttp.ClientSession] = None
         self.connected: bool = False
         # Firmware version parsed from the last fetched page (e.g. "8.51.0").
         self.firmware_version: str | None = None
@@ -32,7 +35,8 @@ class EnpalHtmlClient(EnpalApiClient):
         Returns:
             True (HTTP doesn't need explicit connection)
         """
-        self.session = aiohttp.ClientSession()
+        if self.session is None or self.session.closed:
+            self.session = self._shared_session or aiohttp.ClientSession()
         self.connected = True
         _LOGGER.info("[Enpal HTML Client] HTTP session ready for %s", self.base_url)
         return True
@@ -85,8 +89,10 @@ class EnpalHtmlClient(EnpalApiClient):
         """Close HTTP session"""
         self.connected = False
         
-        if self.session:
+        # Never close the shared session of Home Assistant.
+        if self.session is not None and self.session is not self._shared_session:
             await self.session.close()
+        self.session = None
         
         _LOGGER.info("[Enpal HTML Client] Session closed")
     

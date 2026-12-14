@@ -19,7 +19,8 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_PSK, DOMAIN
+from .const import CONF_PSK
+from .runtime import entry_runtime
 
 TO_REDACT = {CONF_PSK, "influx_token"}
 
@@ -53,7 +54,7 @@ def enpal_api_diagnostics(client) -> Dict[str, Any]:
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> Dict[str, Any]:
-    entry_data = hass.data.get(DOMAIN, {}).get(entry.entry_id, {})
+    runtime = entry_runtime(entry)
     result: Dict[str, Any] = {
         "entry": {
             "title": entry.title,
@@ -61,14 +62,16 @@ async def async_get_config_entry_diagnostics(
             "options": async_redact_data(dict(entry.options), TO_REDACT),
         },
     }
-    # Only the Enpal API session; other data sources may keep their own
-    # client under the same key.
+    if runtime is None:  # not loaded (setup failed or entry disabled)
+        return result
+    # Only the Enpal API session; the other data sources have clients of
+    # their own.
     from .api.enpal_api_client import EnpalLocalApiClient
 
-    client = entry_data.get("api_client")
+    client = runtime.api_client
     if isinstance(client, EnpalLocalApiClient):
         result["enpal_api"] = enpal_api_diagnostics(client)
-    coordinator = hass.data.get(DOMAIN, {}).get("coordinator")
+    coordinator = runtime.coordinator
     if coordinator is not None and coordinator.data:
         result["sensors"] = sorted(s.get("name", "") for s in coordinator.data)
     return result

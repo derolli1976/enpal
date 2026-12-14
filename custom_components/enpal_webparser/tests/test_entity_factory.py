@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from custom_components.enpal_webparser.entity_factory import (
     build_sensor_entity,
     EnpalBaseSensor,
@@ -173,10 +174,20 @@ class _FakeState:
         self.state = state
 
 
+class _FakeRegistry:
+    """Entity registry stub: unique id -> entity id of renamed entities."""
+    def __init__(self, entity_ids: dict | None = None):
+        self._entity_ids = entity_ids or {}
+
+    def async_get_entity_id(self, domain, platform, unique_id):
+        return self._entity_ids.get(unique_id)
+
+
 class _FakeHass:
     """Minimal hass stub with a states registry."""
-    def __init__(self, states_map: dict):
+    def __init__(self, states_map: dict, entity_ids: dict | None = None):
         self._map = states_map
+        self.data = {er.DATA_REGISTRY: _FakeRegistry(entity_ids)}
 
     class _States:
         def __init__(self, m):
@@ -238,6 +249,15 @@ def test_wallbox_power_passthrough_when_status_not_known(status):
     assert entity.native_value == "4500"
     assert "enpal_raw_value" not in entity.extra_state_attributes
     assert "enpal_zero_reason" not in entity.extra_state_attributes
+
+
+def test_wallbox_power_follows_a_renamed_status_sensor():
+    entity = _wallbox_power_sensor(None)
+    entity.hass = _FakeHass(
+        {"sensor.carport_wallbox_status": _FakeState("connected")},
+        {"wallbox_status": "sensor.carport_wallbox_status"},
+    )
+    assert entity.native_value == 0
 
 
 def test_wallbox_current_sensor_zero_override():
