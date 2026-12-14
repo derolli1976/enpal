@@ -12,7 +12,7 @@
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.x and later.
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # See README.md for setup and usage instructions.
 #
@@ -179,26 +179,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry) -> boo
             await _async_close_entry_clients(hass, entry)
         raise
 
-    # Reload integration when options change (e.g. wallbox enabled/disabled)
-    entry.async_on_unload(entry.add_update_listener(_async_update_listener))
+    # No update listener: changed options reload the entry through
+    # OptionsFlowWithReload (config_flow.py), and the other flows that change
+    # the entry (reauth, repairs, PSK renewal) schedule the reload themselves.
 
     # Suggest the Enpal API once the box firmware offers it.
     async_start_enpal_api_check(hass, entry)
 
     _LOGGER.info("[Enpal] async_setup_entry completed successfully for entry_id: %s", entry.entry_id)
     return True
-
-
-async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload integration when options change."""
-    from .enpal_api_flow import consume_skip_reload
-
-    if consume_skip_reload(hass, entry.entry_id):
-        # A reauth flow stored a new PSK and reloads when it ends.
-        _LOGGER.debug("[Enpal] Entry updated by a running reauth flow, reload deferred")
-        return
-    _LOGGER.info("[Enpal] Options changed, reloading integration")
-    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def _async_close_entry_clients(hass: HomeAssistant, entry: EnpalConfigEntry) -> None:

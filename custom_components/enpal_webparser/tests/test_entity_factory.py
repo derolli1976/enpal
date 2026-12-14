@@ -99,7 +99,8 @@ def test_sensor_device_info_follows_group():
     sensor = build_sensor_entity(sensor_dict, DummyCoordinator())
     device_info = sensor.device_info
     assert device_info.get("identifiers") == {("enpal_webparser", "enpal_device_battery")}
-    assert device_info.get("via_device") == ("enpal_webparser", "enpal_device")
+    # No link before the entity is added; never the deprecated via_device.
+    assert "via_device" not in device_info
 
 
 def test_native_value_falls_back_to_restored_value():

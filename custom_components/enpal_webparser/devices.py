@@ -7,18 +7,17 @@
 #   Device registry layout for the Enpal Box integration.
 #   The Enpal Box is the main device. Inverter, battery, wallbox, heat pump
 #   and power sensor are separate products reached through the box, so each
-#   one gets its own device linked to the box via ``via_device`` (issue #192).
+#   one gets its own device linked to the box via ``via_device_id`` (#192).
 #
 # Author:       Oliver Stock (github.com/derolli1976)
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.3 and later (device name translations).
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # See README.md for setup and usage instructions.
 #
 
-import dataclasses
 import logging
 
 from homeassistant.config_entries import ConfigEntry
@@ -76,31 +75,15 @@ def main_device_info() -> DeviceInfo:
     return DeviceInfo(**_main_device_fields())
 
 
-def _device_info_fields() -> frozenset:
-    """Field names DeviceInfo accepts on the running Home Assistant.
-
-    DeviceInfo is a TypedDict up to 2026.11 and a dataclass since 2026.12,
-    which reports reading the TypedDict key sets as deprecated.
-    """
-    if dataclasses.is_dataclass(DeviceInfo):
-        return frozenset(f.name for f in dataclasses.fields(DeviceInfo))
-    return frozenset(DeviceInfo.__optional_keys__ | DeviceInfo.__required_keys__)
-
-
-# Home Assistant 2026.8 deprecated DeviceInfo["via_device"] (identifier tuple)
-# in favor of "via_device_id" (device registry id); "via_device" is removed in
-# 2027.8. Older versions reject the unknown "via_device_id" key, so pick the
-# key the running version supports.
-SUPPORTS_VIA_DEVICE_ID = "via_device_id" in _device_info_fields()
-
-
 def device_info_for_group(
     group: str | None, main_device_id: str | None = None
 ) -> DeviceInfo:
     """Return the device info for entities of the given sensor group.
 
-    *main_device_id* is the device registry id of the Enpal Box. It is used
-    for ``via_device_id`` on Home Assistant versions that support it.
+    *main_device_id* is the device registry id of the Enpal Box, the parent
+    of the sub-devices (``via_device_id``; the identifier based
+    ``via_device`` is deprecated). Without it, as before the entity is added,
+    the device info carries no link.
     """
     key = SUB_DEVICE_GROUPS.get(group or "")
     if key is None:
@@ -111,10 +94,8 @@ def device_info_for_group(
         "identifiers": {(DOMAIN, f"{MAIN_DEVICE_ID}_{key}")},
         "translation_key": key,
     }
-    if SUPPORTS_VIA_DEVICE_ID and main_device_id:
+    if main_device_id:
         fields["via_device_id"] = main_device_id
-    else:
-        fields["via_device"] = (DOMAIN, MAIN_DEVICE_ID)
     return DeviceInfo(**fields)
 
 

@@ -67,7 +67,9 @@ def runtime(monkeypatch):
             self.callback = callback
 
     class Coordinator:
-        def __init__(self, hass, logger, *, name, update_method, update_interval):
+        def __init__(self, hass, logger, *, config_entry, name, update_method,
+                     update_interval):
+            self.config_entry = config_entry
             self.update_method = update_method
             self.data = None
             self.stopped = False
@@ -78,6 +80,9 @@ def runtime(monkeypatch):
                 self.data = await self.update_method()
             except UpdateFailed as err:
                 raise ConfigEntryNotReady(str(err)) from err
+
+        async def async_refresh(self):
+            self.data = await self.update_method()
 
         async def async_shutdown(self):
             state.events.append("shutdown")
@@ -153,6 +158,36 @@ async def test_first_fetch_precedes_platform_registration(runtime):
     assert runtime.events.count("connect") == 1
     coordinator = runtime.entry.runtime_data.coordinator
     assert runtime.entities[0] == ("wallbox_energy", coordinator)
+
+
+@pytest.mark.asyncio
+async def test_coordinators_get_the_config_entry(runtime, monkeypatch):
+    """Passed explicitly, not through Home Assistant's ContextVar."""
+    # No wallbox status on /deviceMessages: a second coordinator polls it.
+    monkeypatch.setattr(sensor, "_find_wallbox_source", Mock(return_value=None))
+    for name in ("WallboxModeSensor", "WallboxStatusSensor"):
+        monkeypatch.setattr(sensor, name, Mock())
+    runtime.entry.async_create_background_task = Mock(
+        side_effect=lambda hass, coro, name: coro.close())
+    assert await integration.async_setup_entry(runtime.hass, runtime.entry)
+    assert len(runtime.coordinators) == 2
+    assert all(c.config_entry is runtime.entry for c in runtime.coordinators)
+
+
+@pytest.mark.asyncio
+async def test_setup_registers_no_update_listener(runtime):
+    """Changed options reload through OptionsFlowWithReload.
+
+    Home Assistant raises an error when such a flow ends while the entry
+    has an update listener.
+    """
+    from homeassistant.config_entries import OptionsFlowWithReload
+
+    from custom_components.enpal_webparser.config_flow import EnpalOptionsFlowHandler
+
+    assert await integration.async_setup_entry(runtime.hass, runtime.entry)
+    runtime.entry.add_update_listener.assert_not_called()
+    assert issubclass(EnpalOptionsFlowHandler, OptionsFlowWithReload)
 
 
 @pytest.mark.asyncio

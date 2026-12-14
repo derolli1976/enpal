@@ -12,7 +12,7 @@
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.x and later.
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # See README.md for setup and usage instructions.
 #
@@ -207,6 +207,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_
                 wallbox_coordinator = DataUpdateCoordinator(
                     hass,
                     logger=_LOGGER,
+                    config_entry=entry,
                     name="Wallbox Status",
                     update_method=async_wallbox_update,
                     update_interval=timedelta(seconds=interval),

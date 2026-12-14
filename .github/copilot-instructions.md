@@ -37,7 +37,7 @@ This is a Home Assistant custom integration that reads data from local Enpal sol
 - **Config entry version 1.2**: `async_migrate_entry` in `__init__.py` brings 1.1 entries there once (drops `groups`, `excluded_groups`, `timeout`; old `data_source`/`use_wallbox_addon` defaults)
 - **`config_flow.py`**: Multi-step UI configuration with auto-discovery and manual setup options, URL validation, data source selection, wallbox toggle
 - **`discovery.py`**: Network scanning utilities for auto-discovering Enpal boxes on local subnets (subnets from Home Assistant's `network.async_get_adapters`)
-- **`runtime.py`**: `EnpalRuntimeData` in `entry.runtime_data` (clients, coordinators, main device id). Read it with `entry_runtime(entry)` outside setup/unload; Home Assistant removes it on unload. `hass.data[DOMAIN]` only keeps the reload marks of the reauth flow
+- **`runtime.py`**: `EnpalRuntimeData` in `entry.runtime_data` (clients, coordinators, main device id). Read it with `entry_runtime(entry)` outside setup/unload; Home Assistant removes it on unload. The integration keeps nothing in `hass.data`
 - **`repairs.py`**: HA repair flow. Surfaces a fixable issue when wallbox control is enabled but no wallbox status source could be auto-detected; the flow lets the user pick the raw sensor and writes it to the `wallbox_status_source` option (see below)
 - **`wallbox_api.py`**: Centralized API client for all wallbox communication. `WallboxApiClient` clicks the buttons of the Blazor `/wallbox` page and raises `HomeAssistantError` when the page is unreachable or a click fails; `EnpalApiWallboxClient` controls the wallbox over the Enpal API
 - **`api/websocket_client.py`**: Blazor SignalR client. Connect/handshake, ping loop, message read loop. Handles `JS.RenderBatch` pushes incrementally (see below) and exposes `_scrape_and_parse()` as the full-scrape baseline source
@@ -81,6 +81,8 @@ pytest custom_components/enpal_webparser/tests/test_utils.py
 # Run with verbose output
 pytest -v
 ```
+
+Tests need Python 3.14 and Home Assistant 2026.10: `requirements.txt` pins `homeassistant==2026.10.0`, the minimum in `hacs.json` (HACS does not offer the integration to older versions).
 
 **Test Structure**:
 - `conftest.py`: Fixtures like `real_html` (loads `fixtures/deviceMessages.html`)
@@ -128,6 +130,7 @@ _LOGGER.info("[Enpal] Your message: %s", variable)  # Always prefix with [Enpal]
 
 ### Coordinator Pattern
 - Sensors use `DataUpdateCoordinator` with a bounded fallback (`last_known_data.py`): a failed update returns the last known values for at most `MAX_STALE_INTERVALS` (3) update intervals after they arrived by poll or push, as copies flagged `stale=True` so the DC energy counter and the counter jump guard ignore them. After that the update raises `UpdateFailed` and the entities become unavailable instead of freezing. An update without any sensor values counts as failed. The wallbox status coordinator uses the same fallback
+- Both coordinators get `config_entry=entry` explicitly (not through Home Assistant's ContextVar)
 - Wallbox has a separate coordinator that polls the wallbox client (`/wallbox` page or Enpal API); it only runs when `/deviceMessages` does not carry the wallbox mode/status
 
 ### Platform Loading
@@ -151,6 +154,7 @@ _LOGGER.info("[Enpal] Your message: %s", variable)  # Always prefix with [Enpal]
 - **Restore State**: `DailyResetFromEntitySensor` uses `RestoreEntity` to persist daily energy totals across HA restarts
 - **Devices instead of group selection**: Inverter, battery, wallbox, heat pump and power sensor are sub-devices of the Enpal Box (`devices.py`). Users disable values they do not need per device or entity in HA; the integration has no group selection (removed in 3.4.0b6, the old `groups`/`excluded_groups` options are ignored)
 - **Entity names and ids (3.4.0b11)**: All entities set `has_entity_name` (`EnpalDeviceEntity`), so Home Assistant puts the device name in front. Sensors on a sub-device drop the group prefix (`_entity_name` in `entity_factory.py`); groups on the Enpal Box (Site Data, IoTEdgeDevice) keep it. Fixed entities (wallbox switch, select, buttons, mode/status sensors, DC total/daily) use `translation_key`, names in `translations/*.json` under `entity`. Every entity suggests its entity id from before 4.0.0 (`legacy_entity_id` in `devices.py`, literal ids for the fixed entities), so new installations get the documented ids. Do not change these ids: README, automations and the Energy dashboard use them. Select options and sensor states are not translated, automations compare them
+- **Reloads**: the entry has no update listener. The options flow is an `OptionsFlowWithReload` (Home Assistant reloads when it ends with changed options) and takes the entry from `self.config_entry`. Flows that change the entry otherwise call `async_schedule_reload` themselves: the options flow after storing a renewed PSK, the reauth flow once at its end, the repair flows after their update. Never add an update listener: Home Assistant raises an error when an `OptionsFlowWithReload` ends while the entry has one
 - **One Enpal Box**: `"single_config_entry": true` in the manifest. Unique ids and device identifiers are not per entry, a second entry would collide
 
 ## Common Pitfalls
@@ -177,7 +181,7 @@ These steps are identical for every release (beta and final):
 ## Branch Context
 Keep this section short: current state and links. Details of each version belong in the release notes, not here.
 
-- **Current**: release prep on `dev`, betas 3.4.0b1 to b11. The final release becomes **4.0.0**, a major version because b6 removed the sensor group selection and the wallbox add-on. Until the Enpal API is tested every PR stays a `3.4.0bN` beta.
+- **Current**: release prep on `dev`, betas 3.4.0b1 to b12. Minimum Home Assistant 2026.10.0. The final release becomes **4.0.0**, a major version because b6 removed the sensor group selection and the wallbox add-on. Until the Enpal API is tested every PR stays a `3.4.0bN` beta.
 - **Release PR**: draft PR #205 dev → main "Release 4.0.0 - Enpal API und Code-Review", milestone v4.0.0. Release notes: [docs/RELEASE_NOTES_4.0.0.md](../docs/RELEASE_NOTES_4.0.0.md). Tracking issue #199 stays open until Enpal rolls the firmware out more widely.
 - **Earlier releases**: see `docs/RELEASE_NOTES_*.md` (3.3.0 sub-devices, 3.2.0 InfluxDB data source and Sungrow system state, 3.1.x firmware 8.51 support).
 - **Diagnostics**: `scripts/sniff_websocket.py` (writes `poc/ws_sniff_*.jsonl`) is built as an executable by `build-sniffer.yml`. Old one-off analysis scripts and planning documents were removed in 3.4.0b8; they are in the git history.

@@ -1,5 +1,5 @@
 bs4
-homeassistant
+homeassistant==2026.10.0
 voluptuous
 requests
 pytest-asyncio>=0.21

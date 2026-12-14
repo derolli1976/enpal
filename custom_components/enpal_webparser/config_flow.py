@@ -12,7 +12,7 @@
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.x and later.
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # See README.md for setup and usage instructions.
 #
@@ -36,12 +36,7 @@ from homeassistant.helpers.selector import (
 from .api.enpal_api_client import EnpalApiError, host_from_url
 from .discovery import discover_enpal_devices, quick_discover_enpal_devices
 from .runtime import entry_runtime
-from .enpal_api_flow import (
-    EnpalApiPskFlowMixin,
-    consume_skip_reload,
-    entry_data_with_psk,
-    skip_next_reload,
-)
+from .enpal_api_flow import EnpalApiPskFlowMixin, entry_data_with_psk
 from .utils import (
     box_base_url,
     firmware_supports_websocket,
@@ -552,21 +547,19 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         )
 
     def _store_psk_without_reload(self, entry, psk_hex: str) -> None:
-        """Persist the key at once; a loaded entry's listener must not reload.
+        """Persist the key at once, without reloading the entry.
 
         Reloading aborts every reauth flow of the entry (the new key would
         never be shown), so this flow reloads exactly once when it ends.
+        The entry has no update listener: storing alone does not reload it.
         """
         if entry.data.get(CONF_PSK) == psk_hex:
             return
-        if entry.update_listeners:
-            skip_next_reload(self.hass, entry.entry_id)
         self.hass.config_entries.async_update_entry(
             entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
         )
 
     def _finish_reauth(self, entry):
-        consume_skip_reload(self.hass, entry.entry_id)
         self.hass.config_entries.async_schedule_reload(entry.entry_id)
         return self.async_abort(reason="reauth_successful")
 
@@ -616,7 +609,6 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         A newly generated key is already stored; reload so it is used.
         """
         if self._reload_on_remove:
-            consume_skip_reload(self.hass, self._reload_on_remove)
             self.hass.config_entries.async_schedule_reload(self._reload_on_remove)
             self._reload_on_remove = None
 
@@ -834,12 +826,14 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        return EnpalOptionsFlowHandler(config_entry)
+        return EnpalOptionsFlowHandler()
 
 
-class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
-    def __init__(self, config_entry):
-        self._config_entry = config_entry
+class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWithReload):
+    """Options of the entry; Home Assistant reloads it when they change."""
+
+    def __init__(self) -> None:
+        # The entry is self.config_entry, set by Home Assistant (not yet here).
         self._pending_options: dict[str, Any] = {}
 
     # -- Enpal API PSK ---------------------------------------------------
@@ -847,10 +841,14 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
     async def _async_api_psk_done(self, psk_hex: str, new_key: bool):
         # Store at once: after an enrolment or renewal the old key is invalid,
         # the key must not get lost if the dialog is closed now.
-        entry = self._config_entry
-        self.hass.config_entries.async_update_entry(
+        entry = self.config_entry
+        if self.hass.config_entries.async_update_entry(
             entry, data=entry_data_with_psk(dict(entry.data), psk_hex)
-        )
+        ):
+            # Home Assistant reloads only for changed options, and a closed
+            # dialog never ends the flow: reload now, so the running client
+            # stops using the old key.
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
         if new_key:
             self._api_shown_psk = psk_hex
             return await self.async_step_api_psk_show()
@@ -872,7 +870,7 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
             if not user_input.get("confirm"):
                 errors["confirm"] = "renew_not_confirmed"
             else:
-                runtime = entry_runtime(self._config_entry)
+                runtime = entry_runtime(self.config_entry)
                 client = runtime.api_client if runtime is not None else None
                 from .api.enpal_api_client import EnpalLocalApiClient
 
@@ -894,10 +892,10 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
 
     async def async_step_init(self, user_input=None):
         _LOGGER.info("[Enpal] OptionsFlow started")
-        config = get_default_config(dict(self._config_entry.options))
+        config = get_default_config(dict(self.config_entry.options))
         errors: dict[str, str] = {}
 
-        has_psk = bool(self._config_entry.data.get(CONF_PSK))
+        has_psk = bool(self.config_entry.data.get(CONF_PSK))
 
         if user_input:
             _LOGGER.debug("[Enpal] OptionsFlow input: %s", redact_options(user_input))
@@ -919,7 +917,7 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
         wallbox_sources = None
         if config.get("use_wallbox"):
             wallbox_sources = await get_wallbox_source_options(
-                self.hass, config["url"], self._config_entry.entry_id
+                self.hass, config["url"], self.config_entry.entry_id
             )
 
         # Detect firmware to warn before enabling WebSocket mode on old boxes.
@@ -933,7 +931,7 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlow):
                 wallbox_sources,
                 offer_psk_actions=(
                     has_psk
-                    and self._config_entry.options.get("data_source") == DATA_SOURCE_ENPAL_API
+                    and self.config_entry.options.get("data_source") == DATA_SOURCE_ENPAL_API
                 ),
             ),
             errors=errors,
