@@ -58,7 +58,7 @@ FIXED_ENTITIES = {
     "button.wallbox_modus_solar_aktivieren": ("button", "set_mode_solar"),
     "button.wallbox_modus_smart_aktivieren": ("button", "set_mode_smart"),
     "switch.wallbox_charging": ("switch", "charging"),
-    "select.wallbox_mode": ("select", "charging_mode"),
+    "select.wallbox_mode": ("select", "mode"),
     "sensor.inverter_energy_produced_total_dc": ("sensor", "dc_energy_total"),
     "sensor.inverter_energy_produced_today_dc": ("sensor", "dc_energy_today"),
     "sensor.wallbox_lademodus": ("sensor", "charging_mode"),
@@ -188,6 +188,17 @@ async def test_fixed_entities_use_translated_names_and_keep_their_ids():
         assert not hasattr(entity, "_attr_name"), entity.entity_id
         for lang, entity_translations in translations.items():
             assert entity_translations[platform][key]["name"], (lang, platform, key)
+
+
+@pytest.mark.parametrize("lang", ["en", "de"])
+def test_no_two_fixed_entities_share_a_name_on_one_device(lang):
+    """Mode select and mode sensor are both on the wallbox device."""
+    entity_translations = _translations(lang)["entity"]
+    names = [
+        entity_translations[platform][key]["name"]
+        for platform, key in set(FIXED_ENTITIES.values())
+    ]
+    assert len(names) == len(set(names))
 
 
 def test_entity_translations_match_in_both_languages():

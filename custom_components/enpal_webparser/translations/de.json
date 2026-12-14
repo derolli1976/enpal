@@ -209,8 +209,8 @@
       }
     },
     "select": {
-      "charging_mode": {
-        "name": "Lademodus"
+      "mode": {
+        "name": "Modus"
       }
     },
     "sensor": {
