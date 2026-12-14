@@ -383,3 +383,16 @@ def test_new_entries_are_created_as_version_1_2():
     from custom_components.enpal_webparser.config_flow import EnpalConfigFlow
 
     assert (EnpalConfigFlow.VERSION, EnpalConfigFlow.MINOR_VERSION) == (1, 2)
+
+
+def test_only_one_enpal_box_per_installation():
+    """Home Assistant refuses a second entry (manifest key single_config_entry).
+
+    Unique ids and device identifiers are not per entry: the entities of a
+    second box collided with those of the first.
+    """
+    import json
+    from pathlib import Path
+
+    manifest = Path(integration.__file__).parent / "manifest.json"
+    assert json.loads(manifest.read_text(encoding="utf-8"))["single_config_entry"] is True
