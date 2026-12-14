@@ -94,9 +94,11 @@ Das alte [Enpal Wallbox Add-on](https://github.com/derolli1976/enpal-wallbox-add
 | Netzbezug | `sensor.inverter_grid_import_power_total_calculated` |
 | Netzeinspeisung | `sensor.inverter_power_grid_export_calculated` |
 | Solarproduktion | `sensor.inverter_energy_production_total_lifetime` |
-| Batterie laden | `sensor.inverter_energy_battery_charge_lifetime` |
-| Batterie entladen | `sensor.inverter_energy_battery_discharge_lifetime` |
+| Batterie laden | `sensor.battery_energy_charge_lifetime` |
+| Batterie entladen | `sensor.battery_energy_discharge_lifetime` |
 | Wärmepumpe | `sensor.heatpump_energy_consumption_total_lifetime` |
+
+Mit WebSocket oder HTML auf einer Firmware vor 8.53 heißen die Batteriezähler `sensor.inverter_energy_battery_charge_lifetime` und `sensor.inverter_energy_battery_discharge_lifetime`.
 
 ---
 

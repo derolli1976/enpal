@@ -273,6 +273,10 @@
             "title": "Switch to the Enpal API",
             "description": "Your Enpal Box runs firmware {firmware_version} and offers the Enpal API (beta). It is the official local interface of Enpal: the box sends new values by itself over an encrypted connection, the web page is no longer read.\n\nEntity IDs, history, statistics and the Energy Dashboard stay as they are.\n\nThe switch needs a key (PSK) from the box. If another program (e.g. evcc, ioBroker) already uses the Enpal API, enter its key in the next step. A new key from the box makes the previous one invalid.\n\nConfirm to set up the key and switch the data source. To keep the current data source, ignore this message."
           },
+          "confirm_new_ids": {
+            "title": "New entities for the battery counters",
+            "description": "Your Enpal Box runs firmware {firmware_version} and offers the Enpal API (beta). It is the official local interface of Enpal: the box sends new values by itself over an encrypted connection, the web page is no longer read.\n\nThe Enpal API assigns the battery lifetime counters to the battery, like the web page of the box from firmware 8.53. These entities therefore get new IDs and start with a new history:\n\n{entities}\n\nThe new entities are `sensor.battery_energy_charge_lifetime` and `sensor.battery_energy_discharge_lifetime`. Add them to the Energy Dashboard after the switch and update your automations. All other entity IDs, history and statistics stay as they are.\n\nThe switch needs a key (PSK) from the box. If another program (e.g. evcc, ioBroker) already uses the Enpal API, enter its key in the next step. A new key from the box makes the previous one invalid.\n\nConfirm to set up the key and switch the data source. To keep the current data source, ignore this message."
+          },
           "api_psk": {
             "title": "Enpal API: set up the key",
             "description": "The Enpal API (beta) needs a pre-shared key (PSK) that the Enpal Box generates. The interface requires a box firmware that already provides it.\n\nChoose how to get the key for {host}:",

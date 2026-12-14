@@ -94,6 +94,10 @@ def _entity_traits(sensor):
 EXPECTED_GAPS = {
     "deviceMessages.html": {
         "only_html": {
+            # Inverter card on 8.50; the API puts both on the battery
+            # (energy_battery_*_lifetime), like the 8.53 page.
+            "inverter_energy_battery_charge_lifetime",
+            "inverter_energy_battery_discharge_lifetime",
             "battery_setting_charge_from_grid",
             "inverter_mode_forcible_charge_discharge",
             "inverter_power_ac_phase_a",
@@ -108,6 +112,8 @@ EXPECTED_GAPS = {
             "inverter_voltage_phase_c",
         },
         "only_api": {
+            "energy_battery_charge_lifetime",
+            "energy_battery_discharge_lifetime",
             "powersensor_power_factor",
             "powersensor_power_reactive",
         },
@@ -115,6 +121,10 @@ EXPECTED_GAPS = {
     "deviceMessages851.html": {"only_html": set(), "only_api": set()},
     "deviceMessagesHP.html": {
         "only_html": {
+            # Inverter card on 8.50; the API puts both on the battery
+            # (energy_battery_*_lifetime), like the 8.53 page.
+            "inverter_energy_battery_charge_lifetime",
+            "inverter_energy_battery_discharge_lifetime",
             "inverter_mode_forcible_charge_discharge",
             "inverter_power_ac_phase_a",
             "inverter_power_ac_phase_b",
@@ -129,6 +139,8 @@ EXPECTED_GAPS = {
             "inverter_voltage_phase_c",
         },
         "only_api": {
+            "energy_battery_charge_lifetime",
+            "energy_battery_discharge_lifetime",
             "battery_mode_forcible_charge_discharge",
             "power_battery_charge_discharge",
             "power_battery_charge_max",
