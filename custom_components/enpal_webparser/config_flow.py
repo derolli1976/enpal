@@ -772,8 +772,10 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
                 },
             )
         
-        # Discovered URLs are shown as they are, "manual" is translated.
-        device_options = [{"value": url, "label": url} for url in self._discovered_devices]
+        # The found boxes show their address, "manual" is translated.
+        device_options = [
+            {"value": url, "label": display_address(url)} for url in self._discovered_devices
+        ]
         device_options.append({"value": MANUAL_CHOICE, "label": MANUAL_CHOICE})
 
         return self.async_show_form(
