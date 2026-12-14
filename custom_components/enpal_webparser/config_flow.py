@@ -100,13 +100,24 @@ def redact_options(values: dict[str, Any]) -> dict[str, Any]:
 
 def is_valid_enpal_url_format(url: str) -> bool:
     parsed = urlparse(url)
-    valid = parsed.scheme == "http" and bool(parsed.netloc)
+    valid = (
+        parsed.scheme == "http"
+        and bool(parsed.hostname)
+        and not any(c.isspace() for c in parsed.netloc)
+    )
     _LOGGER.debug("[Enpal] URL format valid: %s -> %s", url, valid)
     return valid
 
 
 def sanitize_url(raw_url: str) -> tuple[str, str | None]:
+    """URL of the deviceMessages page from what the user typed.
+
+    A bare IP address or host name ("192.168.2.70") gets "http://" in front;
+    the form asks for "URL / IP address".
+    """
     url = raw_url.strip()
+    if url and "://" not in url:
+        url = "http://" + url
     if not url.endswith("/deviceMessages"):
         url = url.rstrip("/") + "/deviceMessages"
         _LOGGER.debug("[Enpal] URL adjusted to: %s", url)

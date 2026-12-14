@@ -1084,3 +1084,25 @@ async def test_websocket_probe_failure_is_debug_only(caplog):
     with caplog.at_level(logging.DEBUG):
         assert await detect_websocket_support(MagicMock(), "http://127.0.0.1:1") is False
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+@pytest.mark.parametrize("typed, expected", [
+    ("192.168.2.70", "http://192.168.2.70/deviceMessages"),
+    (" 192.168.2.70/ ", "http://192.168.2.70/deviceMessages"),
+    ("enpal-box.local", "http://enpal-box.local/deviceMessages"),
+    ("192.168.2.70:8080", "http://192.168.2.70:8080/deviceMessages"),
+    ("http://192.168.2.70", "http://192.168.2.70/deviceMessages"),
+    ("http://192.168.2.70/deviceMessages", "http://192.168.2.70/deviceMessages"),
+])
+def test_bare_ip_or_host_is_accepted(typed, expected):
+    from custom_components.enpal_webparser.config_flow import sanitize_url
+
+    assert sanitize_url(typed) == (expected, None)
+
+
+@pytest.mark.parametrize("typed", ["", "ftp://192.168.2.70", "https://192.168.2.70",
+                                   "http://", "192.168 2.70"])
+def test_invalid_addresses_are_rejected(typed):
+    from custom_components.enpal_webparser.config_flow import sanitize_url
+
+    assert sanitize_url(typed)[1] == "invalid_format"

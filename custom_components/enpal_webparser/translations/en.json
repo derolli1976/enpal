@@ -75,7 +75,7 @@
       "discovery": "Searching your network for the Enpal Box. This takes up to 2 minutes."
     },
     "error": {
-      "invalid_format": "Invalid URL - it must start with http:// and contain a valid IP address or hostname.",
+      "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.2.70) or a URL starting with http://.",
       "unreachable": "The URL could not be reached - please check the connection and address.",
       "wallbox_firmware_too_old": "Wallbox control needs firmware 8.50 or newer, or the Enpal API. The firmware of this box is older.",
       "no_devices_found": "No Enpal devices found on your network. Please use manual setup.",
@@ -156,7 +156,7 @@
       "api_psk_wait": "Waiting for the Enpal Box at {host}. After switching on it takes a while until it answers and the setup window is open (up to 1.5 minutes)."
     },
     "error": {
-      "invalid_format": "Invalid URL - it must start with http:// and contain a valid IP address or hostname.",
+      "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.2.70) or a URL starting with http://.",
       "unreachable": "The URL could not be reached - please check the connection and address.",
       "wallbox_firmware_too_old": "Wallbox control needs firmware 8.50 or newer, or the Enpal API. The firmware of this box is older.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation.",
