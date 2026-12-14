@@ -106,6 +106,12 @@ def redact_options(values: dict[str, Any]) -> dict[str, Any]:
 
 def is_valid_enpal_url_format(url: str) -> bool:
     parsed = urlparse(url)
+    try:
+        # A netloc like "fd00::20e:c6ff:fe06:14d3" (IPv6 without brackets)
+        # parses as host "fd00" with a broken port; reading it raises.
+        parsed.port
+    except ValueError:
+        return False
     valid = (
         parsed.scheme == "http"
         and bool(parsed.hostname)
@@ -136,6 +142,11 @@ def sanitize_url(raw_url: str) -> tuple[str, str | None]:
     """
     url = raw_url.strip()
     if url and "://" not in url:
+        if url.count(":") > 1 and "[" not in url:
+            # A bare IPv6 address (issue #221). The form asks for an IPv4
+            # address; IPv6 works as a URL with brackets.
+            _LOGGER.warning("[Enpal] Bare IPv6 address rejected: %s", url)
+            return url, "ipv6_without_brackets"
         url = "http://" + url
     if not url.endswith("/deviceMessages"):
         url = url.rstrip("/") + "/deviceMessages"

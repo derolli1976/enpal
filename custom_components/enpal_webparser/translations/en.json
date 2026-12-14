@@ -86,7 +86,8 @@
       "psk_auth_failed": "The Enpal Box rejected the key. Check the key or get a new one.",
       "session_limit": "The Enpal Box already serves the maximum number of connections. Stop other programs using the Enpal API (e.g. evcc or ioBroker) or try again later.",
       "api_protocol_error": "Unexpected answer of the Enpal API. Please check the log.",
-      "invalid_psk_format": "The key must consist of exactly 64 hexadecimal characters (0-9, a-f)."
+      "invalid_psk_format": "The key must consist of exactly 64 hexadecimal characters (0-9, a-f).",
+      "ipv6_without_brackets": "Enter the IPv4 address of the Enpal Box, e.g. 192.168.1.50. An IPv6 address only works as a URL in square brackets: http://[address]"
     },
     "abort": {
       "already_configured": "This device is already configured",
@@ -170,7 +171,8 @@
       "invalid_psk_format": "The key must consist of exactly 64 hexadecimal characters (0-9, a-f).",
       "renew_not_confirmed": "Please confirm the renewal.",
       "renew_needs_connection": "The integration is not connected to the Enpal API right now. Renewing needs a working connection.",
-      "renew_failed": "The Enpal Box could not renew the key; the previous key stays valid."
+      "renew_failed": "The Enpal Box could not renew the key; the previous key stays valid.",
+      "ipv6_without_brackets": "Enter the IPv4 address of the Enpal Box, e.g. 192.168.1.50. An IPv6 address only works as a URL in square brackets: http://[address]"
     }
   },
   "device": {
