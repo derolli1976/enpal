@@ -49,7 +49,7 @@ def _entry(data_source="websocket", host="192.168.1.50", data=None):
         entry_id="e1",
         data=dict(data or {}),
         options={"url": f"http://{host}/deviceMessages", "data_source": data_source,
-                 "use_wallbox": True, "interval": 60},
+                 "interval": 60},
         async_on_unload=Mock(),
         async_create_background_task=Mock(side_effect=lambda hass, coro, name: coro.close()),
     )

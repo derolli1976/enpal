@@ -41,6 +41,9 @@ class EnpalRuntimeData:
     coordinator: Optional[DataUpdateCoordinator[Any]] = None
     # Only when the box does not report the wallbox mode/status itself.
     wallbox_coordinator: Optional[DataUpdateCoordinator[Any]] = None
+    # Set by the sensor platform once the box delivers wallbox values; the
+    # wallbox controls are created then (see wallbox_api.async_on_wallbox).
+    wallbox_ready: bool = False
 
 
 type EnpalConfigEntry = ConfigEntry[EnpalRuntimeData]

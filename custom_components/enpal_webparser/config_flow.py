@@ -55,7 +55,6 @@ from .const import (
     DATA_SOURCE_ENPAL_API,
     DEFAULT_INTERVAL,
     DEFAULT_URL,
-    DEFAULT_USE_WALLBOX,
     DOMAIN,
     WEBSOCKET_MIN_FIRMWARE,
 )
@@ -238,7 +237,6 @@ def get_configure_step_schema(config: dict[str, Any]) -> vol.Schema:
     """
     schema: dict[Any, Any] = {
         vol.Required("interval", default=cast(Any, config["interval"])): int,
-        vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
         vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
             DATA_SOURCES, "data_source"
         ),
@@ -319,7 +317,6 @@ def get_default_config(options: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
         "url": src.get("url", DEFAULT_URL),
         "interval": src.get("interval", DEFAULT_INTERVAL),
-        "use_wallbox": src.get("use_wallbox", DEFAULT_USE_WALLBOX),
         "data_source": src.get("data_source", "auto"),  # auto, websocket, html, influxdb
         "wallbox_mode_source": src.get("wallbox_mode_source", "auto"),
         "wallbox_status_source": src.get("wallbox_status_source", "auto"),
@@ -467,7 +464,6 @@ def get_form_schema(
     schema: dict[Any, Any] = {
         vol.Required("url", default=cast(Any, config["url"])): str,
         vol.Required("interval", default=cast(Any, config["interval"])): int,
-        vol.Optional("use_wallbox", default=cast(Any, config["use_wallbox"])): bool,
         vol.Optional("data_source", default=cast(Any, config["data_source"])): list_selector(
             DATA_SOURCES, "data_source"
         ),
@@ -487,9 +483,9 @@ def get_form_schema(
         )] = str
 
     # Firmware 8.50+: let the user pick which raw Wallbox sensor provides the
-    # charge mode / connection state. Only offered when wallbox is enabled and
-    # we could read live sensors from the box.
-    if config.get("use_wallbox") and wallbox_sources:
+    # charge mode / connection state. Only offered when the box reports
+    # wallbox sensors or a source was picked before (more than "auto").
+    if wallbox_sources and len(wallbox_sources) > 1:
         schema[vol.Optional(
             "wallbox_mode_source",
             default=cast(Any, config.get("wallbox_mode_source", "auto")),
@@ -557,12 +553,6 @@ async def process_user_input(
             errors["data_source"] = error
             return None, errors
 
-    # Without the Enpal API the wallbox is controlled on its page of the box.
-    if user_input.get("use_wallbox", False) and data_source != DATA_SOURCE_ENPAL_API:
-        if not wallbox_firmware_ok(await get_firmware_version(hass, url_checked)):
-            errors["use_wallbox"] = "wallbox_firmware_too_old"
-            return None, errors
-
     return {
         **build_entry_options(url_checked, user_input, data_source),
         # Only the options form offers the wallbox sources.
@@ -579,7 +569,6 @@ def build_entry_options(url: str, user_input: dict[str, Any], data_source: str) 
     return {
         "url": url,
         "interval": user_input["interval"],
-        "use_wallbox": user_input.get("use_wallbox", False),
         "data_source": data_source,
         "influx_token": user_input.get("influx_token", ""),
         "influx_org": user_input.get("influx_org", "enpal"),
@@ -589,9 +578,9 @@ def build_entry_options(url: str, user_input: dict[str, Any], data_source: str) 
 
 class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
-    # 1.2: without the options groups, excluded_groups and timeout
-    # (see async_migrate_entry).
-    MINOR_VERSION = 2
+    # 1.2: without the options groups, excluded_groups and timeout;
+    # 1.3: without use_wallbox (see async_migrate_entry).
+    MINOR_VERSION = 3
 
     def __init__(self):
         """Initialize the config flow."""
@@ -831,7 +820,6 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
         config = {
             "url": getattr(self, "_url", DEFAULT_URL),
             "interval": DEFAULT_INTERVAL,
-            "use_wallbox": DEFAULT_USE_WALLBOX,
             # "auto" tries the Enpal API first; preselect the API itself when
             # it is the only interface the box offers.
             "data_source": DATA_SOURCE_ENPAL_API if getattr(self, "_api_only", False) else "auto",
@@ -876,10 +864,6 @@ class EnpalConfigFlow(EnpalApiPskFlowMixin, config_entries.ConfigFlow, domain=DO
                 self._api_host = host_from_url(self._url)
                 return await self.async_step_api_psk()
 
-            # Without the Enpal API the wallbox is controlled on its page of the box.
-            if user_input.get("use_wallbox", False) and not wallbox_firmware_ok(firmware_version):
-                errors["use_wallbox"] = "wallbox_firmware_too_old"
-            
             if not errors:
                 
                 # Set unique_id based on URL to prevent duplicate entries
@@ -1007,12 +991,11 @@ class EnpalOptionsFlowHandler(EnpalApiPskFlowMixin, config_entries.OptionsFlowWi
                 return self.async_create_entry(title="", data=result)
             config.update(user_input)
 
-        # Offer wallbox source selection (firmware 8.50+) when wallbox is enabled.
-        wallbox_sources = None
-        if config.get("use_wallbox"):
-            wallbox_sources = await get_wallbox_source_options(
-                self.hass, config["url"], self.config_entry.entry_id
-            )
+        # Wallbox source selection (firmware 8.50+), shown when the box
+        # reports wallbox sensors.
+        wallbox_sources = await get_wallbox_source_options(
+            self.hass, config["url"], self.config_entry.entry_id
+        )
 
         # Detect firmware to warn before enabling WebSocket mode on old boxes.
         firmware_version = await get_firmware_version(self.hass, config["url"])

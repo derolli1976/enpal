@@ -21,14 +21,16 @@
 #
 
 import asyncio
+from collections.abc import Callable
 import functools
 import logging
 from typing import Optional
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DOMAIN
 
@@ -37,6 +39,52 @@ _LOGGER = logging.getLogger(__name__)
 # Unique ids of the wallbox mode and status sensors (sensor.py). Switch,
 # select, buttons and the wallbox power sensor follow these entities. Users
 # can rename them, so their entity ids are looked up in the registry.
+def wallbox_signal(entry_id: str) -> str:
+    """Dispatcher signal: the box of the entry delivers wallbox values."""
+    return f"enpal_wallbox_ready_{entry_id}"
+
+
+def wallbox_present(data) -> bool:
+    """Whether the box delivers values of a wallbox.
+
+    A wallbox shows as values of the Wallbox group (card of the web page,
+    deviceType of the Enpal API) that carry a value.
+    """
+    for sensor in data or []:
+        if sensor.get("group") != "Wallbox" or sensor.get("available") is False:
+            continue
+        if sensor.get("value") not in (None, ""):
+            return True
+    return False
+
+
+@callback
+def async_on_wallbox(hass: HomeAssistant, entry, add_entities: Callable[[], None]) -> None:
+    """Run *add_entities* once the box delivers wallbox values.
+
+    The wallbox platforms are always set up; without a wallbox they stay
+    empty. On firmware 8.51 the wallbox rows only arrive by push after the
+    setup, so the sensor platform signals when it found them.
+    """
+    if entry.runtime_data.wallbox_client is None:
+        return  # no way to control the wallbox (firmware before 8.50)
+    if entry.runtime_data.wallbox_ready:
+        add_entities()
+        return
+    done = False
+
+    @callback
+    def _ready() -> None:
+        nonlocal done
+        if not done:
+            done = True
+            add_entities()
+
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, wallbox_signal(entry.entry_id), _ready)
+    )
+
+
 WALLBOX_MODE_UNIQUE_ID = "wallbox_mode"
 WALLBOX_STATUS_UNIQUE_ID = "wallbox_status"
 _DEFAULT_ENTITY_IDS = {

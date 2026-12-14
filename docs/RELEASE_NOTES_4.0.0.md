@@ -77,6 +77,7 @@ _Wird nach Abschluss der Tests ergänzt._
 - Ist die Box nicht erreichbar, werden die Entitäten nach drei Abfrageintervallen `unavailable`.
 - Die Auswahl der Sensorgruppen entfällt. Im WebSocket-Modus können dadurch einige neue Sensoren erscheinen.
 - **Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer** oder die Enpal API. Das alte Wallbox Add-on wird nicht mehr genutzt.
+- **Keine Option "Wallbox-Steuerung aktivieren" mehr:** Meldet die Box eine Wallbox, richtet die Integration Steuerung und Status selbst ein. Hattest du die Option bisher aus, bekommst du die Wallbox-Entitäten jetzt dazu. Brauchst du sie nicht, deaktiviere sie. Die Option wird beim ersten Start aus der Konfiguration entfernt.
 - Die Option "HTTP-Timeout" entfällt, sie hatte keine Wirkung.
 - Die Abhängigkeit `psutil` entfällt.
 - Nicht mehr genutzte Optionen werden beim ersten Start aus der Konfiguration entfernt.

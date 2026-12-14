@@ -21,6 +21,8 @@ def runtime(monkeypatch):
     """Keep platform registration and client ownership visible to the tests."""
     state = SimpleNamespace(events=[], clients=[], coordinators=[], entities=[])
     state.fail_connect = False
+    state.sensors = [{"name": "wallbox_energy", "value": 100.0, "group": "Wallbox"}]
+    state.listeners = []
     state.fail_forward = None
     state.entry = SimpleNamespace(
         entry_id="test-entry",
@@ -29,12 +31,11 @@ def runtime(monkeypatch):
             "url": "http://enpal.test/deviceMessages",
             "data_source": "websocket",
             "interval": 60,
-            "use_wallbox": True,
         },
         async_on_unload=Mock(),
         add_update_listener=Mock(return_value=Mock()),
     )
-    state.hass = SimpleNamespace(data={})
+    state.hass = SimpleNamespace(data={}, verify_event_loop_thread=Mock())
 
     class Client:
         def __init__(self, *args, **kwargs):
@@ -54,7 +55,7 @@ def runtime(monkeypatch):
         async def fetch_data(self):
             state.events.append("fetch")
             return {
-                "sensors": [{"name": "wallbox_energy", "value": 100.0}],
+                "sensors": list(state.sensors),
                 "source": "websocket",
             }
 
@@ -89,6 +90,7 @@ def runtime(monkeypatch):
             self.stopped = True
 
         def async_add_listener(self, callback):
+            state.listeners.append(callback)
             return Mock()
 
         def async_update_listeners(self):
@@ -400,24 +402,42 @@ async def test_migration_removes_stale_options():
         entry,
         options={
             "url": "http://192.168.1.50/deviceMessages", "interval": 60,
-            "data_source": "html", "use_wallbox": True,
+            "data_source": "html",
         },
-        minor_version=2,
+        minor_version=3,
+    )
+
+
+@pytest.mark.asyncio
+async def test_migration_to_1_3_drops_the_wallbox_switch():
+    """The wallbox is set up when the box reports one; the option is gone."""
+    hass = SimpleNamespace(config_entries=SimpleNamespace(async_update_entry=Mock()))
+    options = {"url": "http://192.168.1.50/deviceMessages", "interval": 60,
+               "data_source": "enpal_api", "use_wallbox": False,
+               "wallbox_status_source": "status_wallbox_connector_1"}
+    entry = _migration_entry(1, 2, options)
+    assert await integration.async_migrate_entry(hass, entry)
+    hass.config_entries.async_update_entry.assert_called_once_with(
+        entry,
+        options={"url": "http://192.168.1.50/deviceMessages", "interval": 60,
+                 "data_source": "enpal_api",
+                 "wallbox_status_source": "status_wallbox_connector_1"},
+        minor_version=3,
     )
 
 
 @pytest.mark.asyncio
 async def test_migration_keeps_current_entries_and_rejects_newer_ones():
     hass = SimpleNamespace(config_entries=SimpleNamespace(async_update_entry=Mock()))
-    assert await integration.async_migrate_entry(hass, _migration_entry(1, 2, {"interval": 60}))
+    assert await integration.async_migrate_entry(hass, _migration_entry(1, 3, {"interval": 60}))
     hass.config_entries.async_update_entry.assert_not_called()
     assert not await integration.async_migrate_entry(hass, _migration_entry(2, 1, {}))
 
 
-def test_new_entries_are_created_as_version_1_2():
+def test_new_entries_are_created_as_version_1_3():
     from custom_components.enpal_webparser.config_flow import EnpalConfigFlow
 
-    assert (EnpalConfigFlow.VERSION, EnpalConfigFlow.MINOR_VERSION) == (1, 2)
+    assert (EnpalConfigFlow.VERSION, EnpalConfigFlow.MINOR_VERSION) == (1, 3)
 
 
 def test_only_one_enpal_box_per_installation():
@@ -446,3 +466,39 @@ async def test_removed_entry_takes_its_repair_issues_along(monkeypatch):
         "enpal_api_available_e1", "html_mode_unsupported_firmware_e1",
         "legacy_wallbox_addon_e1", "wallbox_status_source_missing_e1"]
     assert {d for d, _ in deleted} == {"enpal_webparser"}
+
+
+@pytest.mark.asyncio
+async def test_no_wallbox_entities_until_the_box_reports_a_wallbox(runtime, monkeypatch):
+    """No wallbox option: without wallbox values nothing is set up or polled;
+    once they arrive (8.51 pushes them after the setup) the wallbox follows."""
+    monkeypatch.setattr(sensor, "_find_wallbox_source", Mock(return_value=None))
+    for name in ("WallboxModeSensor", "WallboxStatusSensor"):
+        monkeypatch.setattr(sensor, name, Mock(return_value=name))
+    deleted = []
+    monkeypatch.setattr(sensor.ir, "async_delete_issue",
+                        lambda hass, domain, issue_id: deleted.append(issue_id))
+    sent = []
+    monkeypatch.setattr(sensor, "async_dispatcher_send", lambda hass, signal: sent.append(signal))
+    runtime.entry.async_create_background_task = Mock(
+        side_effect=lambda hass, coro, name: coro.close())
+    runtime.sensors = [{"name": "Inverter: Power DC Total", "value": 5, "group": "Inverter"}]
+
+    assert await integration.async_setup_entry(runtime.hass, runtime.entry)
+    assert len(runtime.coordinators) == 1  # no wallbox polling
+    assert "WallboxStatusSensor" not in runtime.entities
+    assert "wallbox_status_source_missing_test-entry" in deleted
+    assert sent == [] and not runtime.entry.runtime_data.wallbox_ready
+
+    coordinator = runtime.entry.runtime_data.coordinator
+    coordinator.data = [*coordinator.data,
+                        {"name": "Status Wallbox Connector 1", "value": "Available",
+                         "group": "Wallbox"}]
+    for listener in runtime.listeners:
+        listener()
+    assert "WallboxStatusSensor" in runtime.entities
+    assert sent == ["enpal_wallbox_ready_test-entry"]
+    assert runtime.entry.runtime_data.wallbox_ready
+    for listener in runtime.listeners:  # only once
+        listener()
+    assert sent == ["enpal_wallbox_ready_test-entry"]

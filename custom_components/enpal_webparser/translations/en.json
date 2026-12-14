@@ -30,7 +30,6 @@
         "description": "Configure settings for device at: {url}\n\n{firmware_warning}",
         "data": {
           "interval": "Polling interval (in seconds) - Intervals below 60 seconds are not recommended!",
-          "use_wallbox": "Enable Wallbox control (needs firmware 8.50 or newer, or the Enpal API)",
           "influx_token": "InfluxDB access token (only for the InfluxDB data source, available from Enpal on request)",
           "influx_org": "InfluxDB organisation (default: enpal)",
           "influx_bucket": "InfluxDB bucket (default: solar)",
@@ -77,7 +76,6 @@
     "error": {
       "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.2.70) or a URL starting with http://.",
       "unreachable": "The URL could not be reached - please check the connection and address.",
-      "wallbox_firmware_too_old": "Wallbox control needs firmware 8.50 or newer, or the Enpal API. The firmware of this box is older.",
       "no_devices_found": "No Enpal devices found on your network. Please use manual setup.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation. The input fields then appear at the bottom of the form.",
       "influx_unreachable": "The box's InfluxDB is not reachable or token/organisation/bucket are wrong. Check the values and that the box is powered on.",
@@ -106,7 +104,6 @@
         "data": {
           "url": "URL / IP address of the Enpal Box",
           "interval": "Polling interval (in seconds) - Intervals below 60 seconds are not recommended!",
-          "use_wallbox": "Enable Wallbox control (needs firmware 8.50 or newer, or the Enpal API)",
           "wallbox_mode_source": "Wallbox charge mode sensor (firmware 8.50+) - leave on Auto-detect unless the wrong sensor is used",
           "wallbox_status_source": "Wallbox status sensor (firmware 8.50+) - leave on Auto-detect unless the wrong sensor is used",
           "influx_token": "InfluxDB access token (only for the InfluxDB data source, available from Enpal on request)",
@@ -161,7 +158,6 @@
     "error": {
       "invalid_format": "Invalid address. Enter the IP address of the Enpal Box (e.g. 192.168.2.70) or a URL starting with http://.",
       "unreachable": "The URL could not be reached - please check the connection and address.",
-      "wallbox_firmware_too_old": "Wallbox control needs firmware 8.50 or newer, or the Enpal API. The firmware of this box is older.",
       "influx_token_required": "The InfluxDB data source requires an access token. Open a ticket via the Enpal chatbot in the Enpal app and request token and organisation.",
       "influx_unreachable": "The box's InfluxDB is not reachable or token/organisation/bucket are wrong. Check the values and that the box is powered on.",
       "enrol_window_closed": "The setup window of the Enpal Box is not open. If the box has just started up, wait a moment and confirm again. Otherwise switch the box off for 5 to 10 minutes and try again within 10 minutes after switching it on.",
@@ -261,7 +257,7 @@
         "step": {
           "select": {
             "title": "Select Wallbox status sensor",
-            "description": "Wallbox control is enabled, but no matching status sensor was detected automatically. This can happen with some firmware versions that use a different sensor name. Pick the sensor that shows the Wallbox status (e.g. Available/Charging).",
+            "description": "The box reports a wallbox, but no matching status sensor was detected automatically. This can happen with some firmware versions that use a different sensor name. Pick the sensor that shows the Wallbox status (e.g. Available/Charging).",
             "data": {
               "wallbox_status_source": "Wallbox status sensor"
             }

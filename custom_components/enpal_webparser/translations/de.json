@@ -30,7 +30,6 @@
         "description": "Einstellungen für Gerät konfigurieren: {url}\n\n{firmware_warning}",
         "data": {
           "interval": "Abfrageintervall (in Sekunden) - Weniger als 60 Sekunden wird nicht empfohlen!",
-          "use_wallbox": "Wallbox-Steuerung aktivieren (braucht Firmware 8.50 oder neuer oder die Enpal API)",
           "influx_token": "InfluxDB-Zugriffstoken (nur für Datenquelle InfluxDB, auf Anfrage von Enpal erhältlich)",
           "influx_org": "InfluxDB-Organisation (Standard: enpal)",
           "influx_bucket": "InfluxDB-Bucket (Standard: solar)",
@@ -77,7 +76,6 @@
     "error": {
       "invalid_format": "Ungültige Adresse. Gib die IP-Adresse der Enpal Box ein (z. B. 192.168.2.70) oder eine URL, die mit http:// beginnt.",
       "unreachable": "Die URL konnte nicht erreicht werden - bitte Verbindung und Adresse prüfen.",
-      "wallbox_firmware_too_old": "Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer oder die Enpal API. Die Firmware dieser Box ist älter.",
       "no_devices_found": "Keine Enpal Box in deinem Netzwerk gefunden. Nutze bitte die manuelle Einrichtung.",
       "influx_token_required": "Für die Datenquelle InfluxDB wird ein Zugriffstoken benötigt. Öffne ein Ticket über den Enpal Chatbot in der Enpal App und frage Token und Organisation an. Danach erscheinen die Eingabefelder unten im Formular.",
       "influx_unreachable": "Die InfluxDB der Box ist nicht erreichbar oder Token/Organisation/Bucket sind falsch. Prüfe die Werte und dass die Box eingeschaltet ist.",
@@ -106,7 +104,6 @@
         "data": {
           "url": "URL / IP-Adresse der Enpal Box",
           "interval": "Abfrageintervall (in Sekunden) - Weniger als 60 Sekunden wird nicht empfohlen!",
-          "use_wallbox": "Wallbox-Steuerung aktivieren (braucht Firmware 8.50 oder neuer oder die Enpal API)",
           "wallbox_mode_source": "Wallbox-Lademodus-Sensor (Firmware 8.50+) - auf Automatisch lassen, außer der falsche Sensor wird verwendet",
           "wallbox_status_source": "Wallbox-Status-Sensor (Firmware 8.50+) - auf Automatisch lassen, außer der falsche Sensor wird verwendet",
           "influx_token": "InfluxDB-Zugriffstoken (nur für Datenquelle InfluxDB, auf Anfrage von Enpal erhältlich)",
@@ -161,7 +158,6 @@
     "error": {
       "invalid_format": "Ungültige Adresse. Gib die IP-Adresse der Enpal Box ein (z. B. 192.168.2.70) oder eine URL, die mit http:// beginnt.",
       "unreachable": "Die URL konnte nicht erreicht werden - bitte Verbindung und Adresse prüfen.",
-      "wallbox_firmware_too_old": "Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer oder die Enpal API. Die Firmware dieser Box ist älter.",
       "influx_token_required": "Für die Datenquelle InfluxDB wird ein Zugriffstoken benötigt. Öffne ein Ticket über den Enpal Chatbot in der Enpal App und frage Token und Organisation an.",
       "influx_unreachable": "Die InfluxDB der Box ist nicht erreichbar oder Token/Organisation/Bucket sind falsch. Prüfe die Werte und dass die Box eingeschaltet ist.",
       "enrol_window_closed": "Das Einrichtungsfenster der Enpal Box ist nicht offen. Ist die Box gerade erst hochgefahren, kurz warten und erneut bestätigen. Sonst die Box 5 bis 10 Minuten ausschalten und innerhalb von 10 Minuten nach dem Einschalten erneut versuchen.",
@@ -261,7 +257,7 @@
         "step": {
           "select": {
             "title": "Wallbox-Status-Sensor auswählen",
-            "description": "Die Wallbox-Steuerung ist aktiv, aber es wurde automatisch kein passender Status-Sensor gefunden. Das kommt bei manchen Firmware-Versionen vor, die einen anderen Sensornamen verwenden. Wähle den Sensor aus, der den Wallbox-Status zeigt (z. B. Available/Charging).",
+            "description": "Die Box meldet eine Wallbox, aber es wurde automatisch kein passender Status-Sensor gefunden. Das kommt bei manchen Firmware-Versionen vor, die einen anderen Sensornamen verwenden. Wähle den Sensor aus, der den Wallbox-Status zeigt (z. B. Available/Charging).",
             "data": {
               "wallbox_status_source": "Wallbox-Status-Sensor"
             }

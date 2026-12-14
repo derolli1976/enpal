@@ -31,7 +31,12 @@ from .const import (
     wallbox_pending_timeout,
 )
 from .devices import GROUP_WALLBOX, EnpalDeviceEntity
-from .wallbox_api import WALLBOX_MODE_UNIQUE_ID, WallboxApiClient, wallbox_sensor_entity_id
+from .wallbox_api import (
+    WALLBOX_MODE_UNIQUE_ID,
+    WallboxApiClient,
+    async_on_wallbox,
+    wallbox_sensor_entity_id,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -40,17 +45,14 @@ REVERSE_MODE_MAP = {v.lower(): k for k, v in WALLBOX_MODE_MAP.items()}
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    if not config_entry.options.get("use_wallbox", False):
-        return
-
-    # Use shared wallbox client from entry data
-    api_client = config_entry.runtime_data.wallbox_client
-    if api_client is None:
-        _LOGGER.error("[Enpal] No wallbox client available, skipping select setup")
-        return
-
+    """Add the mode select once the box delivers wallbox values."""
     interval = config_entry.options.get("interval", DEFAULT_INTERVAL)
-    async_add_entities([EnpalWallboxModeSelect(hass, api_client, interval)], True)
+
+    def _add() -> None:
+        api_client = config_entry.runtime_data.wallbox_client
+        async_add_entities([EnpalWallboxModeSelect(hass, api_client, interval)], True)
+
+    async_on_wallbox(hass, config_entry, _add)
 
 
 class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):

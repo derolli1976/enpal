@@ -180,7 +180,6 @@ _WALLBOX_ZERO_OVERRIDE_IDS = {
 def build_sensor_entity(
     sensor: dict,
     coordinator: DataUpdateCoordinator,
-    use_wallbox: bool = False,
 ) -> SensorEntity:
     """
     Factory function: Builds the appropriate sensor entity.
@@ -188,7 +187,7 @@ def build_sensor_entity(
     """
     if sensor.get("device_class") == "energy":
         return EnpalEnergySensor(sensor, coordinator)
-    if use_wallbox and make_id(sensor.get("name", "")) in _WALLBOX_ZERO_OVERRIDE_IDS:
+    if make_id(sensor.get("name", "")) in _WALLBOX_ZERO_OVERRIDE_IDS:
         return EnpalWallboxPowerSensor(sensor, coordinator)
     return EnpalBaseSensor(sensor, coordinator)
 

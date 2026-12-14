@@ -23,7 +23,7 @@ def _with_entry(flow):
     entry = SimpleNamespace(
         entry_id="e1",
         options={"url": "http://192.168.1.50/deviceMessages", "data_source": "html",
-                 "use_wallbox": True, "interval": 60},
+                 "interval": 60},
     )
     flow.hass = MagicMock()
     flow.hass.config_entries.async_get_entry.return_value = entry

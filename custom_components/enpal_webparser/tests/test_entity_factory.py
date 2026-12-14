@@ -211,7 +211,7 @@ def _wallbox_power_sensor(status_state: str | None):
         "enabled": True,
         "group": "Wallbox",
     }
-    entity = build_sensor_entity(sensor_dict, DummyCoordinator(), use_wallbox=True)
+    entity = build_sensor_entity(sensor_dict, DummyCoordinator())
     assert isinstance(entity, EnpalWallboxPowerSensor)
 
     if status_state is not None:
@@ -271,22 +271,9 @@ def test_wallbox_current_sensor_zero_override():
         "enabled": True,
         "group": "Wallbox",
     }
-    entity = build_sensor_entity(sensor_dict, DummyCoordinator(), use_wallbox=True)
+    entity = build_sensor_entity(sensor_dict, DummyCoordinator())
     assert isinstance(entity, EnpalWallboxPowerSensor)
     entity.hass = _FakeHass({"sensor.wallbox_status": _FakeState("connected")})
     assert entity.native_value == 0
-
-
-def test_wallbox_power_not_used_without_flag():
-    """Without use_wallbox=True, the regular base sensor is returned."""
-    sensor_dict = {
-        "name": "Power Wallbox Connector 1 Charging",
-        "value": "4500",
-        "unit": "W",
-        "device_class": "power",
-    }
-    entity = build_sensor_entity(sensor_dict, DummyCoordinator(), use_wallbox=False)
-    assert isinstance(entity, EnpalBaseSensor)
-    assert not isinstance(entity, EnpalWallboxPowerSensor)
 
 

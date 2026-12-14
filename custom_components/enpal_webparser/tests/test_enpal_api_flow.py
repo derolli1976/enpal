@@ -756,30 +756,11 @@ async def test_api_only_box_preselects_enpal_api(session, monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Wallbox control needs firmware 8.50+ (/wallbox page) or the Enpal API
+# No wallbox switch: the wallbox is set up when the box reports one
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("firmware, accepted", [
-    ("8.46.4", False), ("8.50.1", True), ("8.53.2", True), (None, True),
-])
-async def test_options_reject_wallbox_on_old_firmware(monkeypatch, firmware, accepted):
-    from custom_components.enpal_webparser import config_flow
-
-    monkeypatch.setattr(config_flow, "validate_enpal_url", AsyncMock(return_value=True))
-    monkeypatch.setattr(config_flow, "get_firmware_version", AsyncMock(return_value=firmware))
-    result, errors = await config_flow.process_user_input(
-        MagicMock(), {"url": "http://192.168.1.50/deviceMessages", "interval": 60,
-                      "data_source": "html", "use_wallbox": True})
-    if accepted:
-        assert errors == {} and result["use_wallbox"] is True
-    else:
-        assert result is None
-        assert errors == {"use_wallbox": "wallbox_firmware_too_old"}
-
-
-@pytest.mark.asyncio
-async def test_options_without_wallbox_skip_the_firmware_check(monkeypatch):
+async def test_options_have_no_wallbox_switch_and_skip_the_firmware_check(monkeypatch):
     from custom_components.enpal_webparser import config_flow
 
     firmware = AsyncMock(return_value="8.46.4")
@@ -787,23 +768,32 @@ async def test_options_without_wallbox_skip_the_firmware_check(monkeypatch):
     monkeypatch.setattr(config_flow, "get_firmware_version", firmware)
     result, errors = await config_flow.process_user_input(
         MagicMock(), {"url": "http://192.168.1.50/deviceMessages", "interval": 60,
-                      "data_source": "html", "use_wallbox": False})
-    assert errors == {} and result is not None
+                      "data_source": "html"})
+    assert errors == {} and "use_wallbox" not in result
     firmware.assert_not_awaited()
 
 
-@pytest.mark.asyncio
-async def test_setup_rejects_wallbox_on_old_firmware(monkeypatch):
-    from custom_components.enpal_webparser import config_flow
+def test_forms_have_no_wallbox_switch():
+    from custom_components.enpal_webparser.config_flow import (
+        get_configure_step_schema,
+        get_default_config,
+        get_form_schema,
+    )
 
-    monkeypatch.setattr(config_flow, "get_firmware_version", AsyncMock(return_value="8.46.4"))
-    flow = _config_flow()
-    flow.hass.config.language = "de"
-    flow._url = "http://192.168.1.50/deviceMessages"
-    result = await flow.async_step_configure(
-        {"interval": 60, "data_source": "html", "use_wallbox": True})
-    assert result["type"] == "form" and result["step_id"] == "configure"
-    assert result["errors"] == {"use_wallbox": "wallbox_firmware_too_old"}
+    config = get_default_config({"url": "http://192.168.1.50/deviceMessages"})
+    assert "use_wallbox" not in config
+    for schema in (get_configure_step_schema(config), get_form_schema(config)):
+        assert "use_wallbox" not in {str(key) for key in schema.schema}
+
+
+def test_wallbox_sources_only_with_wallbox_sensors():
+    from custom_components.enpal_webparser.config_flow import get_default_config, get_form_schema
+
+    config = get_default_config({"url": "http://192.168.1.50/deviceMessages"})
+    keys = lambda schema: {str(key) for key in schema.schema}  # noqa: E731
+    assert "wallbox_status_source" not in keys(get_form_schema(config, {"auto": "Auto"}))
+    assert "wallbox_status_source" in keys(get_form_schema(
+        config, {"auto": "Auto", "status_wallbox_connector_1": "Status"}))
 
 
 def test_forms_have_no_timeout_field():
@@ -821,11 +811,11 @@ def test_forms_have_no_timeout_field():
 
 
 @pytest.mark.parametrize("lang", ["en", "de"])
-def test_wallbox_firmware_error_is_translated(lang):
+def test_wallbox_switch_texts_are_gone(lang):
     data = json.loads((TRANSLATIONS / f"{lang}.json").read_text(encoding="utf-8"))
-    for section in ("config", "options"):
-        assert "8.50" in data[section]["error"]["wallbox_firmware_too_old"]
-        assert "wallbox_unreachable" not in data[section]["error"]
+    for section, step in (("config", "configure"), ("options", "init")):
+        assert "use_wallbox" not in data[section]["step"][step]["data"]
+        assert "wallbox_firmware_too_old" not in data[section]["error"]
 
 
 # ---------------------------------------------------------------------------
@@ -865,7 +855,7 @@ async def test_auto_in_options_resolves_to_enpal_api(session, monkeypatch):
     async with MockEnpalBox(psk=None) as box:
         result, errors = await config_flow.process_user_input(
             MagicMock(), {"url": f"http://{box.host}/deviceMessages", "interval": 60,
-                          "data_source": "auto", "use_wallbox": True})
+                          "data_source": "auto"})
     assert errors == {}
     assert result["data_source"] == "enpal_api"
 
@@ -883,7 +873,7 @@ async def test_auto_in_setup_leads_to_key_setup(session, monkeypatch):
         flow.async_set_unique_id = AsyncMock()
         flow._abort_if_unique_id_configured = Mock()
         result = await flow.async_step_configure(
-            {"interval": 60, "data_source": "auto", "use_wallbox": True})
+            {"interval": 60, "data_source": "auto"})
         host = box.host
     assert result["type"] == "menu" and result["step_id"] == "api_psk"
     assert flow._pending_options["data_source"] == "enpal_api"
@@ -982,7 +972,7 @@ async def test_options_without_source_fields_keep_the_stored_sources(monkeypatch
               "wallbox_status_source": "status_wallbox_connector_1"}
     result, errors = await config_flow.process_user_input(
         MagicMock(), {"url": "http://192.168.1.50/deviceMessages", "interval": 60,
-                      "data_source": "html", "use_wallbox": True}, stored=stored)
+                      "data_source": "html"}, stored=stored)
     assert errors == {}
     assert {key: result[key] for key in stored} == stored
 
@@ -1034,12 +1024,11 @@ async def test_setup_fallback_creates_entry_without_api(session, monkeypatch, we
         flow.async_set_unique_id = AsyncMock()
         flow._abort_if_unique_id_configured = Mock()
         result = await flow.async_step_configure(
-            {"interval": 60, "data_source": "auto", "use_wallbox": True})
+            {"interval": 60, "data_source": "auto"})
         assert "api_psk_fallback" in result["menu_options"]
         result = await flow.async_step_api_psk_fallback()
     assert result["type"] == "create_entry"
     assert result["options"]["data_source"] == expected
-    assert result["options"]["use_wallbox"] is True
     assert "psk" not in result["data"]
 
 
@@ -1056,7 +1045,7 @@ async def test_explicit_api_choice_has_no_fallback(session, monkeypatch):
         flow.async_set_unique_id = AsyncMock()
         flow._abort_if_unique_id_configured = Mock()
         result = await flow.async_step_configure(
-            {"interval": 60, "data_source": "enpal_api", "use_wallbox": False})
+            {"interval": 60, "data_source": "enpal_api"})
     assert result["menu_options"] == ["api_psk_enrol", "api_psk_manual"]
 
 
@@ -1152,7 +1141,7 @@ def test_influx_token_is_masked_and_never_sent_to_the_form():
 
     secret = "t0ken-that-must-not-leave"
     schema = get_form_schema({"url": "http://192.168.1.50/deviceMessages", "interval": 60,
-                              "use_wallbox": False, "data_source": "influxdb",
+                              "data_source": "influxdb",
                               "influx_token": secret})
     field = next(k for k in schema.schema if k == "influx_token")
     assert isinstance(schema.schema[field], TextSelector)
