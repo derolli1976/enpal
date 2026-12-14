@@ -66,6 +66,14 @@ _UNIT_MAP = {
 
 SYSTEM_STATE_KEY = "Inverter.System.State"
 
+# Keys only the Enpal API sends that carry the same reading as a key of the
+# web page. They share its entity: Battery.SerialNumber and
+# SerialNumber.Battery both became "Batterie SerialNumber", the second as
+# sensor.battery_serialnumber_2.
+API_KEY_ALIASES = {
+    "Battery.SerialNumber": "SerialNumber.Battery",
+}
+
 
 def resolve_group(raw_key: str, key: str, device_type: Optional[str]) -> str:
     """Card group for a key.
@@ -181,7 +189,8 @@ def api_value_to_sensors(
     if raw_value is None or isinstance(raw_value, (dict, list)):
         return unavailable_copies(previous or [])
 
-    key = SENSOR_KEY_ALIASES.get(raw_key, raw_key)
+    key = API_KEY_ALIASES.get(raw_key, raw_key)
+    key = SENSOR_KEY_ALIASES.get(key, key)
     group = resolve_group(raw_key, key, value.get("deviceType"))
     timestamp = value.get("timestamp") or None
 
@@ -229,16 +238,22 @@ def build_sensor_list(sensors_by_key: Dict[str, List[Dict[str, Any]]]) -> List[D
     """Flatten the per-key sensors into the coordinator list.
 
     Duplicate unique ids keep their first occurrence, mirroring the InfluxDB
-    client. The calculated phase currents of the power sensor are added like
-    in HTML mode.
+    client, unless only a later one has a value (two keys of one reading,
+    see API_KEY_ALIASES). The calculated phase currents of the power sensor
+    are added like in HTML mode.
     """
     sensors: List[Dict[str, Any]] = []
-    seen: set = set()
+    index: Dict[str, int] = {}
     for entries in sensors_by_key.values():
         for sensor in entries:
             uid = make_id(sensor.get("name", ""))
-            if not uid or uid in seen:
+            if not uid:
                 continue
-            seen.add(uid)
+            if uid in index:
+                kept = sensors[index[uid]]
+                if kept.get("available") is False and sensor.get("available") is not False:
+                    sensors[index[uid]] = sensor
+                continue
+            index[uid] = len(sensors)
             sensors.append(sensor)
     return add_calculated_current_sensors(sensors)

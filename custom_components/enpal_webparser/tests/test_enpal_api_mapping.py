@@ -521,3 +521,24 @@ def test_websocket_table_keeps_the_old_groups():
         assert OFFICIAL_KEY_GROUPS[key] == "Battery"
     assert SENSOR_KEY_GROUPS["Eebus.Ski"] == "ControlBox"
     assert OFFICIAL_KEY_GROUPS["Eebus.Ski"] == "IoTEdgeDevice"
+
+
+def test_battery_serial_number_keys_share_one_entity():
+    """F6: Battery.SerialNumber (API only) and SerialNumber.Battery (page)
+    carry the same value; both map to serialnumber_battery."""
+    from custom_components.enpal_webparser.api.enpal_api_mapping import build_sensor_list
+
+    by_key = {}
+    for key in ("SerialNumber.Battery", "Battery.SerialNumber"):
+        by_key[key] = api_value_to_sensors({"status": "available", "key": key,
+                                            "deviceType": "battery", "value": "BT0001",
+                                            "timestamp": "2026-12-14T10:00:00Z"})
+    ids = [make_id(s["name"]) for s in build_sensor_list(by_key)]
+    assert ids.count("serialnumber_battery") == 1
+    assert "battery_serialnumber" not in ids
+    # The page key missing: the API key keeps the entity alive.
+    by_key["SerialNumber.Battery"] = api_value_to_sensors(
+        {"status": "missing", "key": "SerialNumber.Battery", "deviceType": "battery"},
+        by_key["SerialNumber.Battery"])
+    kept = [s for s in build_sensor_list(by_key) if make_id(s["name"]) == "serialnumber_battery"]
+    assert kept[0]["value"] == "BT0001"
