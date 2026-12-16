@@ -19,7 +19,6 @@ from custom_components.enpal_webparser.api.render_batch import (
 from custom_components.enpal_webparser.api.websocket_client import EnpalWebSocketClient
 from custom_components.enpal_webparser.utils import parse_enpal_html_sensors, make_id
 from custom_components.enpal_webparser.const import (
-    DEFAULT_GROUPS,
     SENSOR_KEY_ALIASES,
     SENSOR_KEY_GROUPS,
 )
@@ -40,7 +39,7 @@ def _load_batch() -> bytes:
 def _load_baseline():
     with open(DEVICE_MESSAGES_HTML, encoding="utf-8") as f:
         html = f.read()
-    return parse_enpal_html_sensors(html, list(DEFAULT_GROUPS))
+    return parse_enpal_html_sensors(html)
 
 
 # ---------------------------------------------------------------------------
@@ -148,7 +147,7 @@ def _find(sensors, raw_key):
 
 def test_apply_diff_updates_unambiguous_sensor():
     baseline = _load_baseline()
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(baseline)
 
     sensor = _find(baseline, "Battery.Unit.1.Voltage")
@@ -167,7 +166,7 @@ def test_apply_diff_updates_unambiguous_sensor():
 
 def test_apply_diff_skips_ambiguous_cross_group_keys():
     baseline = _load_baseline()
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(baseline)
 
     # power_ac_phase_a exists in both Inverter and PowerSensor → ambiguous.
@@ -185,7 +184,7 @@ def test_apply_diff_skips_ambiguous_cross_group_keys():
 def test_apply_diff_creates_unknown_key_as_uncategorized():
     """Keys without a SENSOR_KEY_GROUPS entry land in \"Uncategorized\"."""
     baseline = _load_baseline()
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(baseline)
 
     client._apply_diff([
@@ -195,7 +194,6 @@ def test_apply_diff_creates_unknown_key_as_uncategorized():
     created = _find(client._baseline, "Totally.Unknown.Sensor")
     assert created is not None
     assert created["group"] == "Uncategorized"
-    assert created["enabled"] is True
     assert created["value"] == "5"
 
     # Numeric pseudo-keys from misread rows are not turned into sensors.
@@ -216,7 +214,7 @@ def test_apply_diff_rejects_timestamp_as_value_for_numeric_sensor():
     numeric energy counter, otherwise Home Assistant drops it to "unavailable".
     """
     baseline = _load_baseline()
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(baseline)
 
     sensor = _find(baseline, "Energy.Consumption.Total.Lifetime")
@@ -236,7 +234,7 @@ def test_apply_diff_rejects_timestamp_as_value_for_numeric_sensor():
 
 def test_apply_diff_still_patches_numeric_sensor_with_numeric_value():
     baseline = _load_baseline()
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(baseline)
 
     sensor = _find(baseline, "Energy.Consumption.Total.Lifetime")
@@ -255,7 +253,7 @@ def test_apply_diff_still_patches_numeric_sensor_with_numeric_value():
 def test_apply_diff_allows_nonnumeric_value_for_string_sensor():
     """Non-numeric sensors (serials, states, device types) must still patch."""
     baseline = _load_baseline()
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(baseline)
 
     sensor = _find(baseline, "HW.Cronny.Result")
@@ -408,7 +406,7 @@ def test_parse_row_body_stops_at_next_key():
 
 def test_extract_rows_merges_initial_and_diff_rows():
     """dp-flash rows win over full-render rows for the same key."""
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     strings = [
         # full-render row
         "Power.DC.Total", "905", "W", "   ", "text-nowrap",
@@ -427,7 +425,7 @@ def test_extract_rows_merges_initial_and_diff_rows():
 
 def test_initial_851_batch_populates_site_data_only_baseline():
     """End to end: the captured initial batch fills an almost empty baseline."""
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(_site_data_only_baseline())
     before = len(client._baseline)
 
@@ -445,7 +443,7 @@ def test_initial_851_batch_populates_site_data_only_baseline():
 
 def test_system_state_row_expands_into_split_sensors():
     """The 8.51 <ul> system-state blob becomes the same split sensors as 8.50."""
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(_site_data_only_baseline())
 
     strings = parse_render_batch_strings(_load_initial_851_batch())
@@ -483,29 +481,9 @@ def test_system_state_row_expands_into_split_sensors():
     assert by_id["inverter_system_state"]["value"].startswith("Decimal: 1")
 
 
-def test_system_state_row_respects_group_selection():
-    client = EnpalWebSocketClient(
-        "http://box.local", groups=["Site Data"], excluded_groups=["Inverter"]
-    )
-    client._set_baseline(_site_data_only_baseline())
-    created = client._apply_system_state_row({
-        "key": "Inverter.System.State",
-        "value": "<ul><li>Decimal: 6</li><li>Bits: 0000000110</li></ul>",
-        "unit": None,
-        "timestamp": None,
-    })
-    # Deselected group: sensors are created but default to disabled.
-    assert created > 0
-    decimal = next(
-        s for s in client._baseline
-        if make_id(s["name"]) == "inverter_system_state_decimal"
-    )
-    assert decimal["enabled"] is False
-
-
 def test_sungrow_running_state_row_expands_into_split_sensors():
     """Sungrow ships the bitfield under Inverter.Running.State (issue #180)."""
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(_site_data_only_baseline())
 
     client._apply_diff([{
@@ -546,7 +524,7 @@ def test_sungrow_running_state_row_expands_into_split_sensors():
 
 def test_sungrow_plain_system_state_row_creates_plain_sensor():
     """On Sungrow, Inverter.System.State is a short value like 'Running (64)'."""
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(_site_data_only_baseline())
 
     client._apply_diff([{
@@ -575,7 +553,7 @@ def _site_data_only_baseline():
 
 def test_apply_diff_creates_sensor_with_known_group():
     baseline = _site_data_only_baseline()
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(baseline)
 
     client._apply_diff([
@@ -610,7 +588,7 @@ def test_apply_diff_creates_sensor_with_known_group():
 
 def test_apply_diff_creates_aliased_inverter_sensor():
     baseline = _site_data_only_baseline()
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(baseline)
 
     client._apply_diff([
@@ -626,12 +604,9 @@ def test_apply_diff_creates_aliased_inverter_sensor():
     assert created["raw_key"] == "Power.Battery.Charge.Max.Inverter"
 
 
-def test_apply_diff_creation_respects_group_selection():
+def test_apply_diff_creation_uses_known_group():
     baseline = _site_data_only_baseline()
-    client = EnpalWebSocketClient(
-        "http://box.local", groups=["Site Data", "Wallbox"],
-        excluded_groups=["IoTEdgeDevice"],
-    )
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(baseline)
 
     client._apply_diff([
@@ -639,16 +614,14 @@ def test_apply_diff_creation_respects_group_selection():
          "timestamp": "18:19:44.00"},
     ])
 
-    # Deselected group: the sensor is created but defaults to disabled.
     created = _find(client._baseline, "Cpu.Load")
     assert created is not None
     assert created["group"] == "IoTEdgeDevice"
-    assert created["enabled"] is False
 
 
 def test_set_baseline_keeps_diff_created_sensors():
     baseline = _site_data_only_baseline()
-    client = EnpalWebSocketClient("http://box.local", groups=list(DEFAULT_GROUPS))
+    client = EnpalWebSocketClient("http://box.local")
     client._set_baseline(baseline)
 
     client._apply_diff([
@@ -768,19 +741,19 @@ def test_extract_change_handler_ids_handles_garbage():
 
 
 def test_collect_toggle_handlers_remaps_by_position():
-    client = EnpalWebSocketClient(
-        "http://box.local", groups=["Battery"], excluded_groups=["IoTEdgeDevice"]
-    )
+    client = EnpalWebSocketClient("http://box.local")
 
-    # Initial batch: learn ids and positions.
+    # Initial batch: learn ids and positions of the toggles of every card.
     client._collect_toggle_handlers(_build_batch(_TOGGLE_FRAMES, _TOGGLE_STRINGS))
     assert client._toggle_handlers == {
         "showUnsupported_Battery": 42,
         "showInternal_Battery": 43,
+        "showUnsupported_IoTEdgeDevice": 44,
     }
     assert client._toggle_positions == {
         "showUnsupported_Battery": 0,
         "showInternal_Battery": 1,
+        "showUnsupported_IoTEdgeDevice": 2,
     }
     assert client._change_handler_count == 4
 
@@ -789,13 +762,12 @@ def test_collect_toggle_handlers_remaps_by_position():
     assert client._toggle_handlers == {
         "showUnsupported_Battery": 142,
         "showInternal_Battery": 143,
+        "showUnsupported_IoTEdgeDevice": 144,
     }
 
 
 def test_collect_toggle_handlers_skips_mismatched_diff():
-    client = EnpalWebSocketClient(
-        "http://box.local", groups=["Battery"], excluded_groups=["IoTEdgeDevice"]
-    )
+    client = EnpalWebSocketClient("http://box.local")
     client._collect_toggle_handlers(_build_batch(_TOGGLE_FRAMES, _TOGGLE_STRINGS))
 
     # A diff batch with a different handler count must not remap.
@@ -820,7 +792,7 @@ def test_activate_next_toggle_skips_done_and_exhausted():
 
 
 def test_renderer_interop_ref_only_from_attach_call():
-    client = EnpalWebSocketClient("http://box.local", groups=["Battery"])
+    client = EnpalWebSocketClient("http://box.local")
     assert client._renderer_interop_id == 1
 
     # Radzen chart refs (observed as objects 2..4) must not overwrite the ref.
@@ -844,24 +816,8 @@ def test_renderer_interop_ref_only_from_attach_call():
     assert client._renderer_interop_id == 7
 
 
-def test_collect_toggle_handlers_filters_groups():
-    client = EnpalWebSocketClient(
-        "http://box.local", groups=["Battery", "Site Data"],
-        excluded_groups=["IoTEdgeDevice"],
-    )
-    raw = _build_batch(_TOGGLE_FRAMES, _TOGGLE_STRINGS)
-
-    client._collect_toggle_handlers(raw)
-
-    # IoTEdgeDevice is deselected, its toggle is ignored.
-    assert client._toggle_handlers == {
-        "showUnsupported_Battery": 42,
-        "showInternal_Battery": 43,
-    }
-
-
 def test_activate_next_toggle_one_per_batch_and_retry():
-    client = EnpalWebSocketClient("http://box.local", groups=["Battery"])
+    client = EnpalWebSocketClient("http://box.local")
     sent = []
 
     async def fake_send(msg):
@@ -922,7 +878,7 @@ def test_checkbox_change_payload_matches_browser_format():
 def _toggle_client_with_fake_ws():
     import time
 
-    client = EnpalWebSocketClient("http://box.local", groups=["Battery"])
+    client = EnpalWebSocketClient("http://box.local")
     sent = []
 
     async def fake_send(msg):
@@ -970,7 +926,7 @@ def test_activate_next_toggle_respects_disable_flag():
 def test_maybe_disable_toggles_blames_recent_click_only():
     import time
 
-    client = EnpalWebSocketClient("http://box.local", groups=["Battery"])
+    client = EnpalWebSocketClient("http://box.local")
 
     # No click sent yet -> a circuit death is not our fault.
     client._maybe_disable_toggles("server closed the circuit")
@@ -988,7 +944,7 @@ def test_maybe_disable_toggles_blames_recent_click_only():
 
 
 def test_is_connected_detects_dead_socket():
-    client = EnpalWebSocketClient("http://box.local", groups=["Battery"])
+    client = EnpalWebSocketClient("http://box.local")
 
     class FakeTask:
         def done(self):
@@ -1010,3 +966,47 @@ def test_is_connected_detects_dead_socket():
     client.ws.closed = False
     client._read_task.done = lambda: True
     assert client.is_connected() is False
+
+
+# ---------------------------------------------------------------------------
+# Malformed batches from the box: bounded work, never an exception
+# ---------------------------------------------------------------------------
+
+def _vlq(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        if not value:
+            out.append(byte)
+            return bytes(out)
+        out.append(byte | 0x80)
+
+
+def _batch(blob, offsets):
+    """String data, the offset table and the 20-byte footer pointing at it."""
+    table = struct.pack("<%di" % len(offsets), *offsets)
+    return blob + table + bytes(16) + struct.pack("<i", len(blob))
+
+
+def test_synthetic_batch_keeps_the_string_order():
+    blob = _vlq(3) + b"abc" + _vlq(2) + b"de"
+    # An offset outside the batch keeps the following indices aligned.
+    assert parse_render_batch_strings(_batch(blob, [0, 4, -1, 4])) == ["abc", "de", "", "de"]
+
+
+def test_length_longer_than_five_bytes_is_rejected():
+    blob = b"\x80" * 5 + b"\x01" + b"x"
+    assert parse_render_batch_strings(_batch(blob, [0])) == []
+
+
+def test_string_running_past_the_end_is_rejected():
+    blob = _vlq(1000) + b"abc"
+    assert parse_render_batch_strings(_batch(blob, [0])) == []
+
+
+def test_table_decoding_more_than_the_batch_holds_is_rejected():
+    """Many entries pointing at one long string: the work stays bounded."""
+    blob = _vlq(1000) + b"x" * 1000
+    assert parse_render_batch_strings(_batch(blob, [0] * 200)) == []
+

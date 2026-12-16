@@ -1,9 +1,10 @@
 """HTML client for Enpal Box using existing HTML parser"""
+import asyncio
 import logging
-from typing import Dict, List, Any
+from typing import Dict, Optional
 import aiohttp
-from bs4 import BeautifulSoup
 
+from ..utils import parse_enpal_html_sensors, parse_firmware_version
 from .base import EnpalApiClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -12,19 +13,18 @@ _LOGGER = logging.getLogger(__name__)
 class EnpalHtmlClient(EnpalApiClient):
     """HTML parser client for Enpal Box (legacy/fallback mode)"""
     
-    def __init__(self, base_url: str, groups: List[str], excluded_groups: List[str] = None):
+    def __init__(self, base_url: str, session: Optional[aiohttp.ClientSession] = None):
         """
         Initialize HTML client.
         
         Args:
             base_url: Base URL of Enpal Box (e.g., http://192.168.1.100)
-            groups: List of sensor groups to parse
-            excluded_groups: Groups whose entities default to disabled
+            session: Shared session of Home Assistant. Without one (tests,
+                scripts) the client opens and closes a session of its own.
         """
         self.base_url = base_url.rstrip('/')
-        self.groups = groups
-        self.excluded_groups = list(excluded_groups or [])
-        self.session: aiohttp.ClientSession = None
+        self._shared_session = session
+        self.session: Optional[aiohttp.ClientSession] = None
         self.connected: bool = False
         # Firmware version parsed from the last fetched page (e.g. "8.51.0").
         self.firmware_version: str | None = None
@@ -36,7 +36,8 @@ class EnpalHtmlClient(EnpalApiClient):
         Returns:
             True (HTTP doesn't need explicit connection)
         """
-        self.session = aiohttp.ClientSession()
+        if self.session is None or self.session.closed:
+            self.session = self._shared_session or aiohttp.ClientSession()
         self.connected = True
         _LOGGER.info("[Enpal HTML Client] HTTP session ready for %s", self.base_url)
         return True
@@ -50,61 +51,44 @@ class EnpalHtmlClient(EnpalApiClient):
             
         Raises:
             RuntimeError: If not connected
-            Exception: If HTTP request fails
+            aiohttp.ClientError: If the request fails or the box answers
+                with another status than 200 (logged by the coordinator)
         """
         if not self.connected:
             raise RuntimeError("Not connected to Enpal Box")
-        
-        url = f"{self.base_url}/deviceMessages"
-        
-        try:
-            _LOGGER.debug("[Enpal HTML Client] Fetching HTML from %s", url)
-            
-            async with self.session.get(url, timeout=30) as resp:
-                if resp.status != 200:
-                    raise Exception(f"HTTP {resp.status} from {url}")
-                
-                html = await resp.text()
-            
-            _LOGGER.debug("[Enpal HTML Client] HTML fetched, parsing...")
-            
-            # Parse HTML with BeautifulSoup
-            from bs4 import BeautifulSoup
-            
-            # Import parse function - handle both package and standalone mode
-            try:
-                from ..utils import parse_enpal_html_sensors, parse_firmware_version
-            except ImportError:
-                # Standalone mode - import directly
-                import sys
-                from pathlib import Path
-                parent_dir = Path(__file__).parent.parent
-                sys.path.insert(0, str(parent_dir))
-                from utils import parse_enpal_html_sensors, parse_firmware_version
 
-            self.firmware_version = parse_firmware_version(html)
-            sensors = parse_enpal_html_sensors(html, self.groups, self.excluded_groups)
-            
-            _LOGGER.info(
-                "[Enpal HTML Client] Parsed %d sensors from HTML",
-                len(sensors)
-            )
-            
-            return {
-                'sensors': sensors,
-                'source': 'html',
-            }
-            
-        except Exception as e:
-            _LOGGER.error("[Enpal HTML Client] Fetch failed: %s", e)
-            raise
+        url = f"{self.base_url}/deviceMessages"
+        _LOGGER.debug("[Enpal HTML Client] Fetching HTML from %s", url)
+
+        async with self.session.get(url, timeout=30) as resp:
+            if resp.status != 200:
+                raise aiohttp.ClientResponseError(
+                    resp.request_info, resp.history, status=resp.status,
+                    message=f"HTTP {resp.status} from {url}",
+                )
+            html = await resp.text()
+
+        self.firmware_version = parse_firmware_version(html)
+        # Parsing some 300 rows with BeautifulSoup takes noticeable CPU time:
+        # keep it off the event loop.
+        sensors = await asyncio.get_running_loop().run_in_executor(
+            None, parse_enpal_html_sensors, html
+        )
+        _LOGGER.debug("[Enpal HTML Client] Parsed %d sensors from HTML", len(sensors))
+
+        return {
+            'sensors': sensors,
+            'source': 'html',
+        }
     
     async def close(self) -> None:
         """Close HTTP session"""
         self.connected = False
         
-        if self.session:
+        # Never close the shared session of Home Assistant.
+        if self.session is not None and self.session is not self._shared_session:
             await self.session.close()
+        self.session = None
         
         _LOGGER.info("[Enpal HTML Client] Session closed")
     

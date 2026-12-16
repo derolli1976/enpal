@@ -5,13 +5,13 @@
 #
 # Description:
 #   Shared constants for the Enpal Webparser integration.
-#   Stores domain, default URLs, groups, unit mappings, and wallbox settings.
+#   Stores domain, default URLs, unit mappings, and wallbox settings.
 #
 # Author:       Oliver Stock (github.com/derolli1976)
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.x and later.
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # See README.md for setup and usage instructions.
 #
@@ -23,7 +23,6 @@ DOMAIN = "enpal_webparser"
 # Note: Enpal boxes get IP via DHCP, use auto-discovery or check your router
 DEFAULT_URL = "http://192.168.1.1/deviceMessages"  # Placeholder - use discovery or check router
 DEFAULT_INTERVAL = 60
-DEFAULT_TIMEOUT = 30
 
 # --- Firmware ---
 # Minimum Enpal firmware (major, minor) required for WebSocket mode and native
@@ -36,32 +35,15 @@ WEBSOCKET_MIN_FIRMWARE = (8, 50)
 # switches the entry to WebSocket mode.
 HTML_MODE_BROKEN_FIRMWARE = (8, 51)
 
-DEFAULT_GROUPS = [
-    "Wallbox",
-    "Battery",
-    "Inverter",
-    "Site Data",
-    "IoTEdgeDevice",
-    "PowerSensor",
-    "Heatpump",
-    "ControlBox",
-]
+# --- Enpal API (official local interface, beta) ---
+DATA_SOURCE_ENPAL_API = "enpal_api"
+# Key of the pre-shared key in entry.data (hex, 64 digits). Never in options,
+# never logged.
+CONF_PSK = "psk"
+# Consecutive handshake failures (connection dropped during the handshake or
+# 404 = no PSK set up) before Home Assistant asks for a new PSK (reauth).
+ENPAL_API_AUTH_FAILURE_THRESHOLD = 3
 
-# Group choices offered by the config flow of all released versions up to
-# 3.0.2/3.0.3b11. Entries without a stored "excluded_groups" option derive
-# their exclusions from this list, so groups added later (e.g. ControlBox)
-# never count as deselected for existing installations.
-LEGACY_GROUP_CHOICES = [
-    "Wallbox",
-    "Battery",
-    "Inverter",
-    "Site Data",
-    "IoTEdgeDevice",
-    "PowerSensor",
-    "Heatpump",
-]
-
-DEFAULT_USE_WALLBOX = False
 
 # --- Device Class/Unit Mappings ---
 DEFAULT_UNITS = {
@@ -109,10 +91,29 @@ WALLBOX_MODE_MAP = {
     "smart": "Smart",
 }
 
-# Legacy mapping for backward compatibility (addon used "fast" for "Full")
+# Charge mode names of other sources: "fast" (Enpal API) means "Full"
+# Device classes of sensors that hold numbers, even when the value comes
+# without a unit (parsers, WebSocket patching). For the default state class
+# "measurement" energy is left out (see entity_factory).
+NUMERIC_DEVICE_CLASSES = frozenset({
+    "energy", "power", "voltage", "current", "temperature",
+    "frequency", "battery", "humidity", "pressure",
+})
+
 WALLBOX_LEGACY_MODE_MAP = {
     "fast": "full",
 }
+
+# Seconds the wallbox switch and mode select show a requested state that the
+# wallbox status does not confirm (e.g. "start" without a car plugged in);
+# after that they show the actual state again. With a longer polling
+# interval they wait two intervals, the status may only arrive with a poll.
+WALLBOX_PENDING_TIMEOUT = 120
+
+
+def wallbox_pending_timeout(interval: int) -> int:
+    """How long a requested wallbox state is shown without confirmation."""
+    return max(WALLBOX_PENDING_TIMEOUT, 2 * interval)
 
 # --- Wallbox native sources (firmware 8.50) ---
 # Since firmware 8.50 the wallbox charge mode and connection state are exposed
@@ -472,6 +473,20 @@ SENSOR_KEY_GROUPS.update({
     "Voltage.String.2.Huawei": "Inverter",
 })
 
+# Groups of the box's own device model (firmware 8.53 page, deviceType in the
+# Enpal API) where they differ from the 8.50 to 8.52 pages. Used by the Enpal
+# API and InfluxDB, which the user chooses for new firmware. The WebSocket
+# client keeps SENSOR_KEY_GROUPS: on 8.51/8.52 its rows carry no card, and
+# changing the group there would give those users new entity ids.
+OFFICIAL_KEY_GROUPS = {
+    "Energy.Battery.Charge.Lifetime": "Battery",
+    "Energy.Battery.Discharge.Lifetime": "Battery",
+    "Eebus.CertExpiry": "IoTEdgeDevice",
+    "Eebus.ConnectionState": "IoTEdgeDevice",
+    "Eebus.DiscoveryState": "IoTEdgeDevice",
+    "Eebus.Ski": "IoTEdgeDevice",
+}
+
 # --- Date/Time Formats ---
 ENPAL_TIMESTAMP_FORMAT = "%m/%d/%Y %H:%M:%S"
 
@@ -541,6 +556,8 @@ ICON_MAP = {
     "inverter_current_string_2": "mdi:current-dc",
     "inverter_energy_battery_charge_lifetime": "mdi:battery-plus",
     "inverter_energy_battery_discharge_lifetime": "mdi:battery-minus",
+    "energy_battery_charge_lifetime": "mdi:battery-plus",
+    "energy_battery_discharge_lifetime": "mdi:battery-minus",
     "inverter_energy_grid_export_day": "mdi:transmission-tower-export",
     "inverter_energy_grid_export_lifetime": "mdi:transmission-tower-export",
     "inverter_energy_grid_import_day": "mdi:transmission-tower-import",

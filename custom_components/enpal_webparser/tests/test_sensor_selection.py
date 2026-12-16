@@ -22,14 +22,7 @@ from custom_components.enpal_webparser.utils import make_id
 def mock_hass():
     """Create a mock Home Assistant instance."""
     hass = Mock(spec=HomeAssistant)
-    hass.data = {
-        "enpal_webparser": {
-            "cumulative_energy_state": {
-                "value": 0.0,
-                "last_updated": "2024-01-01T00:00:00"
-            }
-        }
-    }
+    hass.data = {"enpal_webparser": {}}
     return hass
 
 
@@ -38,6 +31,8 @@ def mock_coordinator(mock_hass):
     """Create a mock DataUpdateCoordinator."""
     coordinator = Mock(spec=DataUpdateCoordinator)
     coordinator.data = []
+    # Instance attribute of the real coordinator, unknown to the spec.
+    coordinator.last_update_success = True
     coordinator.async_add_listener = Mock()
     return coordinator
 
@@ -508,3 +503,171 @@ class TestCumulativeEnergySensorElapsedTime:
         
         # Should match make_id output
         assert sensor._active_source_uid == make_id("Inverter: Power DC Total (Huawei)")
+
+
+def test_unavailable_reading_accrues_nothing_and_resets_time_base(mock_hass, mock_coordinator):
+    """Enpal API mode: a missing DC reading must not create a phantom spike."""
+    from datetime import datetime, timedelta
+
+    sensor = create_sensor_with_mocked_state(
+        mock_hass, mock_coordinator, ["Inverter: Power DC Total (Huawei)"], 60
+    )
+    sensor._value = 0.0
+    name = "Inverter: Power DC Total (Huawei)"
+    t0 = datetime(2026, 3, 1, 12, 0, 0)
+
+    def _update(at, value, available=True):
+        mock_coordinator.data = [{"name": name, "value": value, "available": available}]
+        with patch("custom_components.enpal_webparser.sensor.datetime") as mock_dt:
+            mock_dt.now.return_value = at
+            sensor._handle_coordinator_update()
+
+    _update(t0, 6000)  # fallback interval 60 s -> 0.1 kWh
+    assert sensor._value == pytest.approx(0.1)
+
+    with patch("custom_components.enpal_webparser.sensor._LOGGER") as mock_logger:
+        _update(t0 + timedelta(minutes=1), None, available=False)
+        mock_logger.warning.assert_not_called()
+    assert sensor._value == pytest.approx(0.1)
+    assert sensor._last_update_time is None
+
+    # Back after a 3 hour gap: only the fallback interval is accrued, not 3 h.
+    _update(t0 + timedelta(hours=3), 6000)
+    assert sensor._value == pytest.approx(0.2)
+
+
+def test_stale_reading_accrues_nothing_and_keeps_time_base(mock_hass, mock_coordinator):
+    """Last known values repeated after a failed update are no new reading."""
+    from datetime import datetime, timedelta
+
+    sensor = create_sensor_with_mocked_state(
+        mock_hass, mock_coordinator, ["Inverter: Power DC Total (Huawei)"], 60
+    )
+    sensor._value = 0.0
+    name = "Inverter: Power DC Total (Huawei)"
+    t0 = datetime(2026, 3, 1, 12, 0, 0)
+
+    def _update(at, stale=False):
+        reading = {"name": name, "value": 6000}
+        if stale:
+            reading["stale"] = True
+        mock_coordinator.data = [reading]
+        with patch("custom_components.enpal_webparser.sensor.datetime") as mock_dt:
+            mock_dt.now.return_value = at
+            sensor._handle_coordinator_update()
+
+    _update(t0)  # fallback interval 60 s -> 0.1 kWh
+    assert sensor._value == pytest.approx(0.1)
+
+    # Two failed polls repeat the old reading: nothing is added.
+    _update(t0 + timedelta(minutes=1), stale=True)
+    _update(t0 + timedelta(minutes=2), stale=True)
+    assert sensor._value == pytest.approx(0.1)
+    assert sensor._last_update_time == t0
+
+    # The next real reading covers the time since the last one (3 min).
+    _update(t0 + timedelta(minutes=3))
+    assert sensor._value == pytest.approx(0.1 + 0.3)
+
+
+def test_failed_update_accrues_nothing_and_resets_time_base(mock_hass, mock_coordinator):
+    """Box gone for longer than the grace: the old power is not integrated."""
+    from datetime import datetime, timedelta
+
+    sensor = create_sensor_with_mocked_state(
+        mock_hass, mock_coordinator, ["Inverter: Power DC Total (Huawei)"], 60
+    )
+    sensor._value = 0.0
+    name = "Inverter: Power DC Total (Huawei)"
+    t0 = datetime(2026, 3, 1, 12, 0, 0)
+    mock_coordinator.data = [{"name": name, "value": 6000}]
+
+    def _update(at):
+        with patch("custom_components.enpal_webparser.sensor.datetime") as mock_dt:
+            mock_dt.now.return_value = at
+            sensor._handle_coordinator_update()
+
+    _update(t0)
+    assert sensor._value == pytest.approx(0.1)
+
+    # The coordinator reports the failure once, still holding the old data.
+    mock_coordinator.last_update_success = False
+    _update(t0 + timedelta(minutes=4))
+    assert sensor._value == pytest.approx(0.1)
+    assert sensor._last_update_time is None
+    sensor.async_write_ha_state.assert_called()
+
+    # Back after 3 hours: only the fallback interval, not the whole outage.
+    mock_coordinator.last_update_success = True
+    _update(t0 + timedelta(hours=3))
+    assert sensor._value == pytest.approx(0.2)
+
+
+def test_daily_sensor_follows_the_total_sensor_itself(mock_hass, mock_coordinator):
+    """No entity id: renaming the total sensor must not break the daily value."""
+    from datetime import datetime, timedelta
+
+    from custom_components.enpal_webparser.sensor import DailyResetFromEntitySensor
+
+    name = "Inverter: Power DC Total (Huawei)"
+    total = create_sensor_with_mocked_state(mock_hass, mock_coordinator, [name], 60)
+    total._value = 10.0
+    daily = DailyResetFromEntitySensor(mock_hass, total)
+    daily.async_write_ha_state = Mock()
+    unsubscribe = total.add_total_listener(daily._handle_total)
+    t0 = datetime(2026, 3, 1, 12, 0, 0)
+
+    def _update(at, watt):
+        mock_coordinator.data = [{"name": name, "value": watt}]
+        with patch("custom_components.enpal_webparser.sensor.datetime") as mock_dt, \
+                patch("custom_components.enpal_webparser.sensor.dt_util.now", return_value=at):
+            mock_dt.now.return_value = at
+            total._handle_coordinator_update()
+
+    _update(t0, 6000)  # total 10.1 kWh: the day starts here
+    assert daily.native_value == 0.0
+    _update(t0 + timedelta(minutes=10), 6000)  # +1 kWh
+    assert daily.native_value == pytest.approx(1.0)
+
+    _update(t0 + timedelta(days=1), 0)  # first update of the next day
+    assert daily.native_value == 0.0
+
+    unsubscribe()  # e.g. the daily entity was removed
+    _update(t0 + timedelta(days=1, minutes=10), 6000)
+    assert daily.native_value == 0.0
+
+
+def test_daily_sensor_reports_last_reset_as_local_midnight(mock_hass):
+    """State class total needs last_reset as an aware datetime, not an attribute string."""
+    from datetime import date
+
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.enpal_webparser.sensor import DailyResetFromEntitySensor
+
+    daily = DailyResetFromEntitySensor(mock_hass, Mock())
+    daily._last_reset = date(2026, 12, 14)
+    assert daily.last_reset == dt_util.start_of_local_day(date(2026, 12, 14))
+    assert daily.last_reset.tzinfo is not None
+    assert "last_reset" not in daily.extra_state_attributes
+    assert daily.should_poll is False
+    # Home Assistant writes the attribute only for state class total, and the
+    # restore after a restart reads it back from there.
+    written = daily.state_attributes["last_reset"]
+    assert written == daily.last_reset.isoformat()
+    assert daily._parse_last_reset(written) == date(2026, 12, 14)
+
+
+@pytest.mark.parametrize("stored, expected", [
+    ("2026-12-14", "2026-12-14"),                    # attribute before b10
+    ("2026-12-14T00:00:00+01:00", "2026-12-14"),     # last_reset written by HA
+    (None, None),
+    ("garbage", None),
+])
+def test_daily_sensor_restores_both_last_reset_formats(stored, expected):
+    from datetime import date
+
+    from custom_components.enpal_webparser.sensor import DailyResetFromEntitySensor
+
+    parsed = DailyResetFromEntitySensor._parse_last_reset(stored)
+    assert parsed == (date.fromisoformat(expected) if expected else None)

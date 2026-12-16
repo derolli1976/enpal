@@ -1,7 +1,7 @@
 #
 # Tests for Enpal Webparser - devices.py
 #
-# Unit tests for the device layout (Enpal Box + sub-devices via via_device),
+# Unit tests for the device layout (Enpal Box + sub-devices via via_device_id),
 # the config entry title migration and the one-time area inheritance.
 #
 # Author:       Oliver Stock (github.com/derolli1976)
@@ -39,27 +39,20 @@ def test_box_groups_use_main_device(group):
 
 @pytest.mark.parametrize("group,key", list(SUB_DEVICE_GROUPS.items()))
 def test_product_groups_use_sub_device(group, key):
-    info = device_info_for_group(group)
+    info = device_info_for_group(group, "box-registry-id")
     assert info["identifiers"] == {(DOMAIN, f"{MAIN_DEVICE_ID}_{key}")}
     assert info["translation_key"] == key
-    assert info["via_device"] == (DOMAIN, MAIN_DEVICE_ID)
+    assert info["via_device_id"] == "box-registry-id"
+    assert "via_device" not in info
     # Sub-devices are named via translations, not a hard-coded name.
     assert "name" not in info
 
 
-def test_via_device_id_used_when_supported():
-    """HA 2026.8+: link sub-devices by registry id instead of identifier."""
-    with patch("custom_components.enpal_webparser.devices.SUPPORTS_VIA_DEVICE_ID", True):
-        info = device_info_for_group("Wallbox", "box-registry-id")
-    assert info["via_device_id"] == "box-registry-id"
+def test_no_link_without_the_box_registry_id():
+    """The deprecated identifier link (via_device) is never used."""
+    info = device_info_for_group("Wallbox")
+    assert info["identifiers"] == {(DOMAIN, f"{MAIN_DEVICE_ID}_wallbox")}
     assert "via_device" not in info
-
-
-def test_via_device_fallback_on_older_home_assistant():
-    """Before HA 2026.8 DeviceInfo has no via_device_id key."""
-    with patch("custom_components.enpal_webparser.devices.SUPPORTS_VIA_DEVICE_ID", False):
-        info = device_info_for_group("Wallbox", "box-registry-id")
-    assert info["via_device"] == (DOMAIN, MAIN_DEVICE_ID)
     assert "via_device_id" not in info
 
 
@@ -67,21 +60,26 @@ class _WallboxEntity(EnpalDeviceEntity):
     _enpal_group = "Wallbox"
 
 
-def test_entity_mixin_uses_main_device_id_from_entry_data():
+def test_entity_mixin_uses_main_device_id_from_runtime_data():
+    from custom_components.enpal_webparser.runtime import EnpalRuntimeData
+
     entity = _WallboxEntity()
     entity.hass = MagicMock()
-    entity.hass.data = {DOMAIN: {"entry1": {"main_device_id": "box-registry-id"}}}
-    entity.platform = SimpleNamespace(config_entry=SimpleNamespace(entry_id="entry1"))
-    with patch("custom_components.enpal_webparser.devices.SUPPORTS_VIA_DEVICE_ID", True):
-        info = entity.device_info
+    entry = SimpleNamespace(
+        entry_id="entry1",
+        runtime_data=EnpalRuntimeData(platforms=["sensor"], main_device_id="box-registry-id"),
+    )
+    entity.platform = SimpleNamespace(config_entry=entry)
+    info = entity.device_info
     assert info["identifiers"] == {(DOMAIN, f"{MAIN_DEVICE_ID}_wallbox")}
     assert info["via_device_id"] == "box-registry-id"
 
 
-def test_entity_mixin_without_platform_falls_back():
+def test_entity_mixin_without_platform_has_no_link():
     """Before the entity is added there is no hass/platform yet."""
     info = _WallboxEntity().device_info
-    assert info["via_device"] == (DOMAIN, MAIN_DEVICE_ID)
+    assert info["identifiers"] == {(DOMAIN, f"{MAIN_DEVICE_ID}_wallbox")}
+    assert "via_device" not in info
 
 
 def test_sub_device_translations_exist():
@@ -173,3 +171,22 @@ def test_area_not_touched(action, area_id, via_device_id, identifier, main_area)
     )
     listener(_event(action, "dev"))
     registry.async_update_device.assert_not_called()
+
+
+def test_device_info_is_created_in_one_call():
+    """HA 2026.12 turned DeviceInfo into a dataclass (no item assignment)."""
+    import dataclasses
+
+    from custom_components.enpal_webparser import devices
+
+    @dataclasses.dataclass
+    class FakeDeviceInfo:
+        identifiers: set = None
+        translation_key: str = None
+        via_device_id: str = None
+
+    with patch.object(devices, "DeviceInfo", FakeDeviceInfo):
+        info = devices.device_info_for_group("Wallbox", "box-registry-id")
+    assert isinstance(info, FakeDeviceInfo)
+    assert info.via_device_id == "box-registry-id"
+    assert info.translation_key == "wallbox"

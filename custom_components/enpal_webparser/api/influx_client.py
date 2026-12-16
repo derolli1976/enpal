@@ -18,6 +18,7 @@ wallbox control and status keep using the Blazor client independently.
 import asyncio
 import csv
 import logging
+import math
 import re
 import urllib.parse
 from typing import Dict, List, Optional
@@ -99,12 +100,17 @@ def parse_influx_csv(body: str) -> List[Dict[str, str]]:
     return rows
 
 
-def _format_number(value: str) -> str:
-    """Trim float noise from Influx values (e.g. 40.699999999999996 -> 40.7)."""
+def _format_number(value: str) -> Optional[str]:
+    """Trim float noise from Influx values (e.g. 40.699999999999996 -> 40.7).
+
+    Returns None for NaN and infinite values: they are no usable reading.
+    """
     try:
         f = float(value)
     except (TypeError, ValueError):
         return value
+    if not math.isfinite(f):
+        return None
     if f == int(f):
         return str(int(f))
     return repr(round(f, 3))
@@ -120,15 +126,18 @@ class EnpalInfluxClient(EnpalApiClient):
         org: str,
         bucket: str = DEFAULT_INFLUX_BUCKET,
         port: int = DEFAULT_INFLUX_PORT,
-        excluded_groups: Optional[List[str]] = None,
+        session: Optional[aiohttp.ClientSession] = None,
     ):
         host = base_url.replace("http://", "").replace("https://", "")
         host = host.split("/")[0].split(":")[0]
         self.influx_url = f"http://{host}:{port}"
-        self._token = token
         self._org = org
         self._bucket = bucket
-        self.excluded_groups = list(excluded_groups or [])
+        # Sent with every request: the session may be the shared one of Home
+        # Assistant, which must not carry the token. Without a shared session
+        # (tests, scripts) the client opens and closes one of its own.
+        self._auth_headers = {"Authorization": f"Token {token}"}
+        self._shared_session = session
         self.session: Optional[aiohttp.ClientSession] = None
         self.connected = False
 
@@ -140,12 +149,12 @@ class EnpalInfluxClient(EnpalApiClient):
         """Open a session and validate reachability, token and bucket."""
         await self.close()
         try:
-            self.session = aiohttp.ClientSession(
-                headers={"Authorization": f"Token {self._token}"},
+            self.session = self._shared_session or aiohttp.ClientSession(
                 connector=aiohttp.TCPConnector(use_dns_cache=False),
             )
             async with self.session.get(
-                f"{self.influx_url}/health", timeout=_QUERY_TIMEOUT
+                f"{self.influx_url}/health", headers=self._auth_headers,
+                timeout=_QUERY_TIMEOUT,
             ) as resp:
                 if resp.status != 200:
                     raise ValueError(f"InfluxDB health check failed: HTTP {resp.status}")
@@ -187,7 +196,9 @@ class EnpalInfluxClient(EnpalApiClient):
 
     async def close(self) -> None:
         self.connected = False
-        if self.session and not self.session.closed:
+        # Never close the shared session of Home Assistant.
+        if (self.session is not None and self.session is not self._shared_session
+                and not self.session.closed):
             try:
                 await self.session.close()
             except Exception:
@@ -211,7 +222,7 @@ class EnpalInfluxClient(EnpalApiClient):
             async with self.session.post(
                 url,
                 data=flux.encode("utf-8"),
-                headers={"Content-Type": "application/vnd.flux"},
+                headers={**self._auth_headers, "Content-Type": "application/vnd.flux"},
                 timeout=_QUERY_TIMEOUT,
             ) as resp:
                 if resp.status == 401:
@@ -245,6 +256,7 @@ class EnpalInfluxClient(EnpalApiClient):
         from ..const import (
             DEFAULT_UNITS,
             DEVICE_CLASS_OVERRIDES,
+            OFFICIAL_KEY_GROUPS,
             SENSOR_KEY_ALIASES,
             SENSOR_KEY_GROUPS,
             UNIT_DEVICE_CLASS_MAP,
@@ -266,14 +278,17 @@ class EnpalInfluxClient(EnpalApiClient):
                 continue
             key = SENSOR_KEY_ALIASES.get(raw_key, raw_key)
             group = (
-                SENSOR_KEY_GROUPS.get(raw_key)
+                OFFICIAL_KEY_GROUPS.get(raw_key)
+                or SENSOR_KEY_GROUPS.get(raw_key)
                 or SENSOR_KEY_GROUPS.get(key)
                 or MEASUREMENT_GROUPS.get(row.get("_measurement", ""))
                 or "Uncategorized"
             )
-            enabled = group not in self.excluded_groups
             timestamp = row.get("_time") or None
             value = _format_number(row.get("_value", ""))
+            if value is None:
+                # NaN/Inf series: no reading, the entity keeps its value.
+                continue
 
             # System state arrives as a plain decimal here; synthesize the
             # bitfield text so the same split sensors as WS/HTML mode emerge.
@@ -288,12 +303,10 @@ class EnpalInfluxClient(EnpalApiClient):
                     "value": text[:240],
                     "unit": None,
                     "device_class": None,
-                    "enabled": enabled,
                     "enpal_last_update": timestamp,
                     "group": group,
                 })
                 for expanded in expand_inverter_system_state(group, text, timestamp):
-                    expanded["enabled"] = enabled
                     expanded["raw_key"] = raw_key
                     _add(expanded)
                 continue
@@ -311,7 +324,6 @@ class EnpalInfluxClient(EnpalApiClient):
                 "value": value_clean,
                 "unit": unit,
                 "device_class": device_class,
-                "enabled": enabled,
                 "enpal_last_update": timestamp,
                 "group": group,
                 "raw_key": raw_key,

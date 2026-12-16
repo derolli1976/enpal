@@ -7,13 +7,13 @@
 #   Device registry layout for the Enpal Box integration.
 #   The Enpal Box is the main device. Inverter, battery, wallbox, heat pump
 #   and power sensor are separate products reached through the box, so each
-#   one gets its own device linked to the box via ``via_device`` (issue #192).
+#   one gets its own device linked to the box via ``via_device_id`` (#192).
 #
 # Author:       Oliver Stock (github.com/derolli1976)
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.3 and later (device name translations).
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # See README.md for setup and usage instructions.
 #
@@ -25,8 +25,10 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
+from homeassistant.util import slugify
 
 from .const import DOMAIN
+from .runtime import entry_runtime
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -56,25 +58,21 @@ SUB_DEVICE_GROUPS = {
 }
 
 
-def main_device_info() -> DeviceInfo:
-    """Return the device info of the Enpal Box itself."""
-    return DeviceInfo(
-        identifiers={(DOMAIN, MAIN_DEVICE_ID)},
-        name=MAIN_DEVICE_NAME,
-        manufacturer="Enpal",
+def _main_device_fields() -> dict:
+    """Registry fields of the Enpal Box itself, as plain keyword arguments."""
+    return {
+        "identifiers": {(DOMAIN, MAIN_DEVICE_ID)},
+        "name": MAIN_DEVICE_NAME,
+        "manufacturer": "Enpal",
         # The box exposes no model designation. Explicitly None (instead of
         # omitting the key) so the registry drops the legacy "Webparser".
-        model=None,
-    )
+        "model": None,
+    }
 
 
-# Home Assistant 2026.8 deprecated DeviceInfo["via_device"] (identifier tuple)
-# in favor of "via_device_id" (device registry id); "via_device" is removed in
-# 2027.8. Older versions reject the unknown "via_device_id" key, so pick the
-# key the running version supports.
-SUPPORTS_VIA_DEVICE_ID = "via_device_id" in (
-    DeviceInfo.__optional_keys__ | DeviceInfo.__required_keys__
-)
+def main_device_info() -> DeviceInfo:
+    """Return the device info of the Enpal Box itself."""
+    return DeviceInfo(**_main_device_fields())
 
 
 def device_info_for_group(
@@ -82,21 +80,23 @@ def device_info_for_group(
 ) -> DeviceInfo:
     """Return the device info for entities of the given sensor group.
 
-    *main_device_id* is the device registry id of the Enpal Box. It is used
-    for ``via_device_id`` on Home Assistant versions that support it.
+    *main_device_id* is the device registry id of the Enpal Box, the parent
+    of the sub-devices (``via_device_id``; the identifier based
+    ``via_device`` is deprecated). Without it, as before the entity is added,
+    the device info carries no link.
     """
     key = SUB_DEVICE_GROUPS.get(group or "")
     if key is None:
         return main_device_info()
-    info = DeviceInfo(
-        identifiers={(DOMAIN, f"{MAIN_DEVICE_ID}_{key}")},
-        translation_key=key,
-    )
-    if SUPPORTS_VIA_DEVICE_ID and main_device_id:
-        info["via_device_id"] = main_device_id  # type: ignore[typeddict-unknown-key]
-    else:
-        info["via_device"] = (DOMAIN, MAIN_DEVICE_ID)
-    return info
+    # Build the fields first and create DeviceInfo once: since 2026.12 it is
+    # a dataclass and item assignment is deprecated.
+    fields: dict = {
+        "identifiers": {(DOMAIN, f"{MAIN_DEVICE_ID}_{key}")},
+        "translation_key": key,
+    }
+    if main_device_id:
+        fields["via_device_id"] = main_device_id
+    return DeviceInfo(**fields)
 
 
 class EnpalDeviceEntity(Entity):
@@ -105,20 +105,38 @@ class EnpalDeviceEntity(Entity):
     Subclasses set ``_enpal_group``. The device info is built when Home
     Assistant registers the entity, because ``via_device_id`` needs the
     registry id of the Enpal Box, which is only known after setup.
+
+    Names follow the Home Assistant standard (``has_entity_name``): the
+    entity name leaves out the device, Home Assistant puts the device name
+    in front. The entity ids stay those from before 4.0.0, see
+    ``legacy_entity_id``.
     """
 
+    _attr_has_entity_name = True
     _enpal_group: str | None = None
 
     @property
     def device_info(self) -> DeviceInfo:
-        main_device_id = None
-        hass = getattr(self, "hass", None)
         platform = getattr(self, "platform", None)
         config_entry = getattr(platform, "config_entry", None)
-        if hass is not None and config_entry is not None:
-            entry_data = hass.data.get(DOMAIN, {}).get(config_entry.entry_id, {})
-            main_device_id = entry_data.get("main_device_id")
+        runtime = entry_runtime(config_entry) if config_entry is not None else None
+        main_device_id = runtime.main_device_id if runtime is not None else None
         return device_info_for_group(self._enpal_group, main_device_id)
+
+
+def legacy_entity_id(domain: str, name: str) -> str:
+    """Entity id of an entity that was named *name* before 4.0.0.
+
+    Up to 3.x the names carried the device ("Inverter: Power DC Total") and
+    Home Assistant built the entity id from them. With ``has_entity_name``
+    it builds new ids from the device name, which it translates
+    ("Wechselrichter"). Entities suggest this id instead, so new
+    installations get the same ids as existing ones and the ids in the
+    README stay valid. Home Assistant only uses the suggestion for a new
+    registry entry: registered entities keep their id, including one the
+    user changed.
+    """
+    return f"{domain}.{slugify(name)}"
 
 
 def _sub_device_identifiers() -> set[tuple[str, str]]:
@@ -146,7 +164,7 @@ def async_setup_devices(hass: HomeAssistant, entry: ConfigEntry) -> str:
 
     device_registry = dr.async_get(hass)
     main_device = device_registry.async_get_or_create(
-        config_entry_id=entry.entry_id, **main_device_info()
+        config_entry_id=entry.entry_id, **_main_device_fields()
     )
     sub_identifiers = _sub_device_identifiers()
 

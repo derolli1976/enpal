@@ -12,26 +12,26 @@
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.x and later.
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # See README.md for setup and usage instructions.
 #
 
-from datetime import datetime, timedelta
+from collections.abc import Callable
+from datetime import date, datetime, timedelta
 import logging
+from typing import Optional
 
-from bs4 import BeautifulSoup
-
-from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.typing import StateType
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
     DataUpdateCoordinator,
@@ -40,22 +40,21 @@ from homeassistant.helpers.update_coordinator import (
 
 from .devices import GROUP_INVERTER, GROUP_WALLBOX, EnpalDeviceEntity
 from .entity_factory import build_sensor_entity
-
-from .utils import (
-    excluded_groups_from_options,
-    firmware_supports_websocket,
-    make_id,
-    parse_enpal_html_sensors
+from .last_known_data import MAX_STALE_INTERVALS, STALE_KEY, LastKnownData
+from .runtime import EnpalConfigEntry
+from .wallbox_api import (
+    WALLBOX_MODE_UNIQUE_ID,
+    WALLBOX_STATUS_UNIQUE_ID,
+    wallbox_default_entity_id,
+    wallbox_present,
+    wallbox_signal,
 )
 
-from .api import EnpalWebSocketClient, EnpalHtmlClient, EnpalInfluxClient, EnpalApiClient
+from .utils import make_id
 
 from .const import (
     DEFAULT_INTERVAL,
-    DEFAULT_TIMEOUT,
-    DEFAULT_URL,
     DOMAIN,
-    HTML_MODE_BROKEN_FIRMWARE,
     WALLBOX_MODE_SOURCE_CANDIDATES,
     WALLBOX_STATUS_SOURCE_CANDIDATES,
 )
@@ -81,39 +80,6 @@ def _find_wallbox_source(data, configured, candidates):
 
 def _wallbox_status_issue_id(entry: ConfigEntry) -> str:
     return f"wallbox_status_source_missing_{entry.entry_id}"
-
-
-def _html_mode_issue_id(entry: ConfigEntry) -> str:
-    return f"html_mode_unsupported_firmware_{entry.entry_id}"
-
-
-def _manage_html_mode_issue(hass, entry, firmware_version) -> None:
-    """Surface a repairs issue when HTML mode is used on firmware 8.51+.
-
-    Since firmware 8.51 the /deviceMessages page only pre-renders "Site Data";
-    all device tables arrive via WebSocket, so a fixed HTML data source leaves
-    almost every entity unavailable. The repair flow switches the entry to
-    WebSocket mode with one click.
-    """
-    issue_id = _html_mode_issue_id(entry)
-    if firmware_supports_websocket(firmware_version, HTML_MODE_BROKEN_FIRMWARE):
-        _LOGGER.warning(
-            "[Enpal] HTML mode configured but firmware %s no longer serves "
-            "device data over HTTP; raising repair issue",
-            firmware_version,
-        )
-        ir.async_create_issue(
-            hass,
-            DOMAIN,
-            issue_id,
-            is_fixable=True,
-            severity=ir.IssueSeverity.ERROR,
-            translation_key="html_mode_unsupported_firmware",
-            translation_placeholders={"firmware_version": firmware_version},
-            data={"entry_id": entry.entry_id, "firmware_version": firmware_version},
-        )
-    else:
-        ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
 def _manage_wallbox_status_issue(hass, entry, data, status_source, data_source=None) -> None:
@@ -147,133 +113,104 @@ def _manage_wallbox_status_issue(hass, entry, data, status_source, data_source=N
         ir.async_delete_issue(hass, DOMAIN, issue_id)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback):
-    _LOGGER.info("[Enpal] sensor.py async_setup_entry started")
+def _wallbox_sensor_entities(hass: HomeAssistant, entry: EnpalConfigEntry,
+                             data_source: str, interval: int) -> list:
+    """Mode and status sensors of the wallbox; signals the wallbox platforms.
 
-    url = entry.options.get("url", DEFAULT_URL)
-    interval = entry.options.get("interval", DEFAULT_INTERVAL)
-    timeout = entry.options.get("timeout", DEFAULT_TIMEOUT)
-    groups = entry.options.get("groups", [])
-    excluded_groups = excluded_groups_from_options(entry.options)
-    data_source = entry.options.get("data_source", "html")  # Default to HTML for backward compatibility
-    
-    _LOGGER.info("[Enpal] Configuration - URL: %s, Interval: %s, Groups: %s, "
-                 "Disabled-by-default groups: %s, Data Source: %s",
-                 url, interval, groups, excluded_groups, data_source)
+    Called once, when the box first delivers wallbox values.
+    """
+    runtime = entry.runtime_data
+    coordinator = runtime.coordinator
+    entities: list = []
+    _LOGGER.info("[Enpal] Wallbox found, setting up the wallbox entities")
 
-    # Create API client based on data source
-    # Extract base URL (without /deviceMessages) for both clients
-    api_client: EnpalApiClient
-    base_url = url.replace("/deviceMessages", "").rstrip("/")
-    
-    if data_source == "websocket":
-        _LOGGER.info("[Enpal] Using WebSocket client (push mode)")
-        api_client = EnpalWebSocketClient(base_url, groups=groups, excluded_groups=excluded_groups)
-        # Entry may have just been switched away from HTML mode via the repair flow.
-        ir.async_delete_issue(hass, DOMAIN, _html_mode_issue_id(entry))
-    elif data_source == "influxdb":
-        _LOGGER.info("[Enpal] Using InfluxDB client (expert mode)")
-        api_client = EnpalInfluxClient(
-            base_url,
-            token=entry.options.get("influx_token", ""),
-            org=entry.options.get("influx_org", ""),
-            bucket=entry.options.get("influx_bucket", "solar"),
-            excluded_groups=excluded_groups,
-        )
-        ir.async_delete_issue(hass, DOMAIN, _html_mode_issue_id(entry))
-    else:
-        _LOGGER.info("[Enpal] Using HTML client")
-        api_client = EnpalHtmlClient(base_url, groups=groups, excluded_groups=excluded_groups)
-
-    last_successful_data = []
-
-    async def async_update_data():
-        nonlocal last_successful_data
-        try:
-            # Connect if not already connected
-            if not api_client.is_connected():
-                connected = await api_client.connect()
-                if not connected:
-                    raise Exception(f"Failed to connect to Enpal Box using {data_source}")
-            
-            # Fetch data using unified interface
-            result = await api_client.fetch_data()
-            sensors = result['sensors']
-            
-            _LOGGER.debug("[Enpal] Fetched %d sensors from %s", len(sensors), result['source'])
-            last_successful_data = sensors
-
-            if isinstance(api_client, EnpalHtmlClient):
-                _manage_html_mode_issue(hass, entry, api_client.firmware_version)
-
-            return sensors
-
-        except Exception as e:
-            if last_successful_data:
-                _LOGGER.warning("[Enpal] Error during update, using last known good values: %s", e)
-                return last_successful_data
-            else:
-                _LOGGER.exception("[Enpal] No previous data available")
-                raise UpdateFailed(f"Initial data fetch failed: {e}")
-
-    # Both modes use the configured interval for polling.
-    # WebSocket additionally processes any server-pushed data between polls.
-    coordinator = DataUpdateCoordinator(
-        hass,
-        logger=_LOGGER,
-        name="Enpal Box",
-        update_method=async_update_data,
-        update_interval=timedelta(seconds=interval),
+    # Firmware 8.50+: charge mode and connection state are part of the data
+    # of the box (group "Wallbox"). Prefer those values from the main
+    # coordinator and only fall back to polling the wallbox client (the
+    # /wallbox page or the Enpal API) when the box does not expose them.
+    mode_source = _find_wallbox_source(
+        coordinator.data,
+        entry.options.get("wallbox_mode_source"),
+        WALLBOX_MODE_SOURCE_CANDIDATES,
     )
-    
-    # Store API client reference for cleanup
-    coordinator.api_client = api_client
+    status_source = _find_wallbox_source(
+        coordinator.data,
+        entry.options.get("wallbox_status_source"),
+        WALLBOX_STATUS_SOURCE_CANDIDATES,
+    )
 
-    # Register push callback for WebSocket client
-    if data_source == "websocket" and isinstance(api_client, EnpalWebSocketClient):
-        async def _on_push_data(result: dict) -> None:
-            """Apply WebSocket push data without resetting the poll timer.
+    _manage_wallbox_status_issue(hass, entry, coordinator.data, status_source, data_source)
 
-            ``coordinator.async_set_updated_data`` reschedules the coordinator's
-            interval refresh on every call.  WebSocket pushes arrive every few
-            seconds, so using it here would perpetually reset the timer and the
-            periodic full HTML scrape (``async_update_data`` → ``fetch_data``)
-            would never fire.  That full scrape is the safety net that refreshes
-            the baseline and corrects any value the incremental RenderBatch fast
-            path misses (timestamp-only rows, ambiguous or temporarily
-            disappearing keys).  Without it a sensor freezes at its startup
-            value while only ``enpal_last_update`` keeps advancing.
+    wallbox_api_client = runtime.wallbox_client
+    if mode_source or status_source:
+        _LOGGER.info(
+            "[Enpal] Wallbox mode and status from the %s data (mode=%s, status=%s)",
+            data_source,
+            mode_source,
+            status_source,
+        )
+        if mode_source:
+            entities.append(WallboxNativeModeSensor(coordinator, mode_source))
+        if status_source:
+            entities.append(WallboxNativeStatusSensor(coordinator, status_source))
+    elif wallbox_api_client is None:
+        _LOGGER.info("[Enpal] No wallbox status in the data and no wallbox control")
+    else:
+        _LOGGER.info(
+            "[Enpal] Native wallbox status not found, polling the wallbox client"
+        )
+        wallbox_last_known = LastKnownData(
+            "Wallbox status", interval * MAX_STALE_INTERVALS
+        )
 
-            We therefore update the data and notify listeners directly and leave
-            the scheduled full scrape intact.
-            """
-            nonlocal last_successful_data
-            sensors = result.get('sensors', [])
-            if sensors:
-                last_successful_data = sensors
-                coordinator.data = sensors
-                coordinator.last_update_success = True
-                coordinator.async_update_listeners()
-                _LOGGER.debug(
-                    "[Enpal] Push update: %d sensors received", len(sensors)
-                )
+        async def async_wallbox_update():
+            try:
+                data = await wallbox_api_client.get_status()
+                if data is None:
+                    raise UpdateFailed("Wallbox API returned no data")
+            except Exception as err:
+                return wallbox_last_known.fallback(err)
+            _LOGGER.debug("[Enpal] Wallbox status data: %s", data)
+            return wallbox_last_known.store(data)
 
-        api_client.set_data_callback(_on_push_data)
+        wallbox_coordinator = DataUpdateCoordinator(
+            hass,
+            logger=_LOGGER,
+            config_entry=entry,
+            name="Wallbox Status",
+            update_method=async_wallbox_update,
+            update_interval=timedelta(seconds=interval),
+        )
 
-    hass.data.setdefault(DOMAIN, {})
-    hass.data[DOMAIN].setdefault("cumulative_energy_state", {
-        "value": 0.0,
-        "last_updated": datetime.now().isoformat()
-    })
+        runtime.wallbox_coordinator = wallbox_coordinator
+        # Tied to the entry: cancelled when it is unloaded meanwhile.
+        entry.async_create_background_task(
+            hass, wallbox_coordinator.async_refresh(), "enpal_wallbox_status_refresh"
+        )
 
-    hass.data[DOMAIN]["coordinator"] = coordinator
+        entities.extend([
+            WallboxModeSensor(wallbox_coordinator),
+            WallboxStatusSensor(wallbox_coordinator),
+        ])
 
-    await coordinator.async_config_entry_first_refresh()
-    _LOGGER.info("[Enpal] Verfügbare Sensoren nach HTML-Parsing:")
-    for sensor in coordinator.data:
-        _LOGGER.info("[Enpal]   Name: %s -> UID: %s", sensor["name"], make_id(sensor["name"]))
+    # The wallbox controls (button, switch, select) follow.
+    runtime.wallbox_ready = True
+    async_dispatcher_send(hass, wallbox_signal(entry.entry_id))
+    return entities
 
-    use_wallbox = entry.options.get("use_wallbox", False)
+
+async def async_setup_entry(hass: HomeAssistant, entry: EnpalConfigEntry, async_add_entities: AddEntitiesCallback):
+    # Prepared/validated by __init__ before any platform is registered.
+    runtime = entry.runtime_data
+    coordinator = runtime.coordinator
+    interval = entry.options.get("interval", DEFAULT_INTERVAL)
+    data_source = entry.options.get("data_source", "html")
+    # One summary line on info level; the full list only on debug level (one
+    # line per sensor on every (re)load flooded the log).
+    _LOGGER.info("[Enpal] %d sensors available from %s", len(coordinator.data), data_source)
+    if _LOGGER.isEnabledFor(logging.DEBUG):
+        for sensor in coordinator.data:
+            _LOGGER.debug("[Enpal]   Name: %s -> UID: %s", sensor["name"], make_id(sensor["name"]))
 
     # Track which sensor unique_ids we have already created so we can add new
     # ones dynamically when they appear in later coordinator updates.  Some
@@ -286,7 +223,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     for sensor_dict in coordinator.data:
         _LOGGER.debug("[Enpal] Adding sensor entity: %s", sensor_dict["name"])
         created_uids.add(make_id(sensor_dict.get("name", "")))
-        entities.append(build_sensor_entity(sensor_dict, coordinator, use_wallbox=use_wallbox))
+        entities.append(build_sensor_entity(sensor_dict, coordinator))
 
 
     # The DC power source is selected inside the entity and re-tried on every
@@ -294,87 +231,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     # pre-rendered Site Data card, the inverter sensors arrive a few seconds
     # later via WebSocket push (issue #177). Selecting the source once at
     # setup would therefore always miss them.
-    entities.append(CumulativeEnergySensor(
+    total_energy = CumulativeEnergySensor(
         hass, coordinator, ["Inverter: Power DC Total (Huawei)"], interval
-    ))
-    entities.append(DailyResetFromEntitySensor(hass, "sensor.inverter_energy_produced_total_dc"))
+    )
+    entities.append(total_energy)
+    # Follows the total directly, independent of its (renamable) entity id.
+    entities.append(DailyResetFromEntitySensor(hass, total_energy))
 
-    if entry.options.get("use_wallbox", False):
-        _LOGGER.info("[Enpal] Wallbox control enabled, setting up sensors")
-
-        # Firmware 8.50+: charge mode and connection state are exposed directly
-        # on /deviceMessages (group "Wallbox"). Prefer those values from the main
-        # coordinator and only fall back to polling the legacy addon when the box
-        # does not expose them.
-        mode_source = _find_wallbox_source(
-            coordinator.data,
-            entry.options.get("wallbox_mode_source"),
-            WALLBOX_MODE_SOURCE_CANDIDATES,
-        )
-        status_source = _find_wallbox_source(
-            coordinator.data,
-            entry.options.get("wallbox_status_source"),
-            WALLBOX_STATUS_SOURCE_CANDIDATES,
-        )
-
-        _manage_wallbox_status_issue(hass, entry, coordinator.data, status_source, data_source)
-
-        if mode_source or status_source:
-            _LOGGER.info(
-                "[Enpal] Using native wallbox status from /deviceMessages "
-                "(mode=%s, status=%s)",
-                mode_source,
-                status_source,
-            )
-            if mode_source:
-                entities.append(WallboxNativeModeSensor(coordinator, mode_source))
-            if status_source:
-                entities.append(WallboxNativeStatusSensor(coordinator, status_source))
-        else:
-            _LOGGER.info(
-                "[Enpal] Native wallbox status not found, falling back to addon poll"
-            )
-            # Use shared wallbox client from entry data
-            entry_data = hass.data[DOMAIN].get(entry.entry_id, {})
-            wallbox_api_client = entry_data.get("wallbox_client")
-            if wallbox_api_client is None:
-                _LOGGER.error("[Enpal] No wallbox client available, skipping wallbox sensors")
-            else:
-                wallbox_data = {}
-
-                async def async_wallbox_update():
-                    nonlocal wallbox_data
-                    try:
-                        data = await wallbox_api_client.get_status()
-                        if data is None:
-                            raise Exception("Wallbox API returned None")
-
-                        _LOGGER.debug("[Enpal] Wallbox status data: %s", data)
-                        wallbox_data = data
-                        return data
-                    except Exception as e:
-                        if wallbox_data:
-                            _LOGGER.warning("[Enpal] Wallbox update failed - using last known data: %s", e)
-                            return wallbox_data
-                        else:
-                            _LOGGER.warning("[Enpal] Wallbox update failed - no previous data yet: %s", e)
-                            raise UpdateFailed(f"Wallbox update failed and no previous data: {e}")
-
-                wallbox_coordinator = DataUpdateCoordinator(
-                    hass,
-                    logger=_LOGGER,
-                    name="Wallbox Status",
-                    update_method=async_wallbox_update,
-                    update_interval=timedelta(seconds=interval),
-                )
-
-                hass.async_create_task(wallbox_coordinator.async_refresh())
-
-                entities.extend([
-                    WallboxModeSensor(wallbox_coordinator),
-                    WallboxStatusSensor(wallbox_coordinator),
-                ])
-                _LOGGER.debug("[Enpal] Wallbox-Sensoren hinzugefügt")
+    if wallbox_present(coordinator.data):
+        entities.extend(_wallbox_sensor_entities(hass, entry, data_source, interval))
+    else:
+        # Raised again once wallbox values arrive without a status source.
+        ir.async_delete_issue(hass, DOMAIN, _wallbox_status_issue_id(entry))
 
     async_add_entities(entities)
 
@@ -386,6 +254,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         coordinator reports a sensor we have not created an entity for yet,
         build and register it on the fly.  Existing entities keep their last
         value when a sensor temporarily disappears (handled in the entity).
+        The wallbox entities follow once wallbox values arrive.
         """
         if not coordinator.data:
             return
@@ -396,9 +265,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                 continue
             created_uids.add(uid)
             _LOGGER.info("[Enpal] New sensor appeared, adding entity: %s", sensor_dict["name"])
-            new_entities.append(
-                build_sensor_entity(sensor_dict, coordinator, use_wallbox=use_wallbox)
-            )
+            new_entities.append(build_sensor_entity(sensor_dict, coordinator))
+        if not runtime.wallbox_ready and wallbox_present(coordinator.data):
+            new_entities.extend(_wallbox_sensor_entities(hass, entry, data_source, interval))
         if new_entities:
             async_add_entities(new_entities)
 
@@ -407,13 +276,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
 
 class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
     _enpal_group = GROUP_INVERTER
+    # Driven by the coordinator listener; polling would only rewrite the state.
+    _attr_should_poll = False
 
     def __init__(self, hass: HomeAssistant, coordinator: DataUpdateCoordinator, sensor_names: list[str], interval_seconds: int):
         self.hass = hass
-        self._attr_name = str("Inverter: Energy produced total (DC)")
-        self._attr_unique_id = str("cumulative_energy_produced_dc_kwh")
-        self._attr_device_class = SensorDeviceClass.ENERGY   
-        self._attr_state_class = "total_increasing"
+        self._attr_translation_key = "dc_energy_total"
+        self._attr_unique_id = "cumulative_energy_produced_dc_kwh"
+        # Entity id as before 4.0.0 ("Inverter: Energy produced total (DC)").
+        self.entity_id = "sensor.inverter_energy_produced_total_dc"
+        self._attr_device_class = SensorDeviceClass.ENERGY
+        self._attr_state_class = SensorStateClass.TOTAL_INCREASING
         self._attr_native_unit_of_measurement = "kWh"
         self._attr_icon = "mdi:solar-power"
         self._coordinator = coordinator
@@ -422,13 +295,32 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
         self._source_warning_logged = False
         self._fallback_interval_hours = interval_seconds / 3600
         self._last_update_time = None  # Track real elapsed time between updates
-        self._state = self.hass.data[DOMAIN]["cumulative_energy_state"]
         self._value = None
         self._last_updated = None
+        self._total_listeners: list[Callable[[float], None]] = []
 
     @property
     def native_value(self) -> StateType:
         return round(self._value or 0.0, 3)
+
+    @callback
+    def add_total_listener(self, listener: Callable[[float], None]) -> Callable[[], None]:
+        """Call *listener* with the total after every update; returns the unsubscribe."""
+        self._total_listeners.append(listener)
+
+        @callback
+        def _remove() -> None:
+            if listener in self._total_listeners:
+                self._total_listeners.remove(listener)
+
+        return _remove
+
+    @callback
+    def _write_state(self) -> None:
+        self.async_write_ha_state()
+        total = self.native_value
+        for listener in list(self._total_listeners):
+            listener(total)
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -448,7 +340,9 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
                 self._value = 0.0
         else:
             self._value = 0.0
-        self._coordinator.async_add_listener(self._handle_coordinator_update)
+        self.async_on_remove(
+            self._coordinator.async_add_listener(self._handle_coordinator_update)
+        )
 
     def _select_source_uid(self, available_ids: set) -> str | None:
         """Pick the best DC power sensor from the currently available ids.
@@ -471,6 +365,15 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
         return None
 
     def _handle_coordinator_update(self):
+        if not self._coordinator.last_update_success:
+            # No new data for longer than the last known values are kept
+            # (the box is unreachable); the coordinator still holds the old
+            # values. Nothing is known about the gap: accrue nothing and
+            # restart the time base, like after a missing reading.
+            self._last_update_time = None
+            self._write_state()
+            return
+
         # If we haven't determined the active source yet, find the first available one
         if self._active_source_uid is None:
             available_sensors = {make_id(s["name"]) for s in self._coordinator.data}
@@ -487,7 +390,7 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
                         "Will keep looking on further updates",
                         ", ".join(self._source_candidates)
                     )
-                self.async_write_ha_state()
+                self._write_state()
                 return
             _LOGGER.info("[Enpal] Using DC power sensor: %s", self._active_source_uid)
         
@@ -495,6 +398,19 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
         now = datetime.now()
         for sensor in self._coordinator.data:
             if make_id(sensor["name"]) == self._active_source_uid:
+                if sensor.get(STALE_KEY):
+                    # Last known value repeated after a failed update, no new
+                    # reading: accrue nothing. The time base stays, so the
+                    # next reading covers the time since the last one (at
+                    # most the few intervals the last known values are kept);
+                    # in push modes the next push follows within seconds.
+                    break
+                if not sensor.get("available", True) or sensor.get("value") is None:
+                    # Enpal API mode: the reading is missing. Accrue nothing
+                    # and restart the time base, otherwise the next reading
+                    # would be multiplied by the whole gap (phantom spike).
+                    self._last_update_time = None
+                    break
                 try:
                     power_watt = float(sensor["value"])
 
@@ -521,50 +437,73 @@ class CumulativeEnergySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
                 except Exception as e:
                     _LOGGER.warning("[Enpal] Error in energy calculation: %s", e)
                 break
-        self.async_write_ha_state()
+        self._write_state()
 
 class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity):
-    _enpal_group = GROUP_INVERTER
+    """Energy produced today, derived from the DC total sensor."""
 
-    def __init__(self, hass: HomeAssistant, source_entity_id: str):
+    _enpal_group = GROUP_INVERTER
+    # Driven by the total sensor; polling would only rewrite the state.
+    _attr_should_poll = False
+
+    def __init__(self, hass: HomeAssistant, source: CumulativeEnergySensor):
         self.hass = hass
-        self._attr_name = str("Inverter: Energy produced today (DC)")
-        self._attr_unique_id = str("daily_energy_produced_dc_kwh")
-        self._attr_device_class = SensorDeviceClass.ENERGY 
-        self._attr_state_class = "total"
+        self._attr_translation_key = "dc_energy_today"
+        self._attr_unique_id = "daily_energy_produced_dc_kwh"
+        # Entity id as before 4.0.0 ("Inverter: Energy produced today (DC)").
+        self.entity_id = "sensor.inverter_energy_produced_today_dc"
+        self._attr_device_class = SensorDeviceClass.ENERGY
+        self._attr_state_class = SensorStateClass.TOTAL
         self._attr_native_unit_of_measurement = "kWh"
         self._attr_icon = "mdi:calendar-refresh"
-        self._source_entity_id = source_entity_id
+        self._source = source
         self._today_start_value = None
         self._value = 0.0
-        self._last_reset = datetime.now().date()
+        # The local day, not the one of the OS clock (often UTC in containers).
+        self._last_reset = dt_util.now().date()
 
     @property
     def native_value(self) -> StateType:
         return round(self._value or 0.0, 3)
 
     @property
+    def last_reset(self) -> datetime:
+        """Local midnight of the current day (state class total)."""
+        return dt_util.start_of_local_day(self._last_reset)
+
+    @property
     def extra_state_attributes(self) -> dict:
         return {
-            "last_reset": self._last_reset.isoformat(),
             "start_value": self._today_start_value if self._today_start_value is not None else "Not set"
         }
 
     async def async_added_to_hass(self):
         await RestoreEntity.async_added_to_hass(self)
-        async_track_state_change_event(
-            self.hass, self._source_entity_id, self._handle_state_update
-        )
+        # Unsubscribe on removal; otherwise every reload leaves a listener
+        # of the old instance behind.
+        self.async_on_remove(self._source.add_total_listener(self._handle_total))
         last_state = await self.async_get_last_state()
         if last_state and last_state.state not in (None, 'unknown', 'unavailable'):
             try:
                 self._value = float(last_state.state)
-                self._today_start_value = self._try_float(last_state.attributes.get("start_value"))
-                last_reset_str = last_state.attributes.get("last_reset")
-                if last_reset_str:
-                    self._last_reset = datetime.fromisoformat(last_reset_str).date()
-            except Exception:
-                pass
+            except ValueError:
+                _LOGGER.warning("[Enpal] Daily DC energy not restored: %s", last_state.state)
+                return
+            self._today_start_value = self._try_float(last_state.attributes.get("start_value"))
+            restored_day = self._parse_last_reset(last_state.attributes.get("last_reset"))
+            if restored_day is not None:
+                self._last_reset = restored_day
+
+    @staticmethod
+    def _parse_last_reset(value) -> Optional[date]:
+        """Day of a stored last_reset: an ISO datetime, or a date (before b10)."""
+        if not value:
+            return None
+        parsed = dt_util.parse_datetime(str(value))
+        if parsed is not None:
+            # Written as local midnight with its offset: the date is the day.
+            return parsed.date()
+        return dt_util.parse_date(str(value))
 
     @staticmethod
     def _try_float(val):
@@ -574,13 +513,8 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
             return None
 
     @callback
-    def _handle_state_update(self, event):
-        today = datetime.now().date()
-        try:
-            new_total = float(event.data["new_state"].state)
-        except (TypeError, ValueError):
-            return
-
+    def _handle_total(self, new_total: float) -> None:
+        today = dt_util.now().date()
         if self._today_start_value is None or self._last_reset != today:
             self._today_start_value = new_total
             self._last_reset = today
@@ -588,16 +522,25 @@ class DailyResetFromEntitySensor(EnpalDeviceEntity, SensorEntity, RestoreEntity)
         else:
             self._value = max(new_total - self._today_start_value, 0)
 
-        self.async_schedule_update_ha_state()
+        self.async_write_ha_state()
+
+
+# Translation keys of the wallbox mode and status sensors. The polled and
+# the native sensors share unique id, translation key and entity id.
+_WALLBOX_SENSOR_TRANSLATION_KEYS = {
+    WALLBOX_MODE_UNIQUE_ID: "charging_mode",
+    WALLBOX_STATUS_UNIQUE_ID: "status",
+}
 
 
 class WallboxCoordinatorEntity(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
     _enpal_group = GROUP_WALLBOX
 
-    def __init__(self, coordinator, name, unique_id, key):
+    def __init__(self, coordinator, unique_id, key):
         super().__init__(coordinator)
-        self._attr_name = str(name)
-        self._attr_unique_id = str(unique_id)
+        self._attr_translation_key = _WALLBOX_SENSOR_TRANSLATION_KEYS[unique_id]
+        self._attr_unique_id = unique_id
+        self.entity_id = wallbox_default_entity_id(unique_id)
         self._key = key
         self._attr_icon = "mdi:ev-station"
         self._attr_entity_category = EntityCategory.DIAGNOSTIC
@@ -610,29 +553,29 @@ class WallboxCoordinatorEntity(EnpalDeviceEntity, CoordinatorEntity, SensorEntit
 
 class WallboxModeSensor(WallboxCoordinatorEntity):
     def __init__(self, coordinator):
-        super().__init__(coordinator, "Wallbox Lademodus", "wallbox_mode", "mode")
+        super().__init__(coordinator, WALLBOX_MODE_UNIQUE_ID, "mode")
 
 class WallboxStatusSensor(WallboxCoordinatorEntity):
     def __init__(self, coordinator):
-        super().__init__(coordinator, "Wallbox Status", "wallbox_status", "status")
+        super().__init__(coordinator, WALLBOX_STATUS_UNIQUE_ID, "status")
 
 
 class WallboxNativeSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
     """Wallbox sensor fed from the main /deviceMessages coordinator.
 
     Firmware 8.50+ exposes the wallbox charge mode and connection state on the
-    deviceMessages page, so they no longer require polling the external addon.
-    The entity reuses the same unique_id/name as the legacy addon-based sensors
-    so that select/switch/button references (e.g. ``sensor.wallbox_lademodus``)
-    keep working unchanged.
+    deviceMessages page, so they do not require polling the wallbox client.
+    The entity shares unique id, translation key and entity id with the
+    polled wallbox sensor, so switch, select and buttons find it the same way.
     """
 
     _enpal_group = GROUP_WALLBOX
 
-    def __init__(self, coordinator, name, unique_id, source_key, lower=False):
+    def __init__(self, coordinator, unique_id, source_key, lower=False):
         super().__init__(coordinator)
-        self._attr_name = str(name)
-        self._attr_unique_id = str(unique_id)
+        self._attr_translation_key = _WALLBOX_SENSOR_TRANSLATION_KEYS[unique_id]
+        self._attr_unique_id = unique_id
+        self.entity_id = wallbox_default_entity_id(unique_id)
         self._source_key = source_key
         self._lower = lower
         self._attr_icon = "mdi:ev-station"
@@ -651,12 +594,12 @@ class WallboxNativeSensor(EnpalDeviceEntity, CoordinatorEntity, SensorEntity):
 
 class WallboxNativeModeSensor(WallboxNativeSensor):
     def __init__(self, coordinator, source_key):
-        super().__init__(coordinator, "Wallbox Lademodus", "wallbox_mode", source_key)
+        super().__init__(coordinator, WALLBOX_MODE_UNIQUE_ID, source_key)
 
 
 class WallboxNativeStatusSensor(WallboxNativeSensor):
     def __init__(self, coordinator, source_key):
         # Status is compared case-sensitively elsewhere (state == "charging"),
         # so normalize the raw value (e.g. "Charging") to lower case.
-        super().__init__(coordinator, "Wallbox Status", "wallbox_status", source_key, lower=True)
+        super().__init__(coordinator, WALLBOX_STATUS_UNIQUE_ID, source_key, lower=True)
 

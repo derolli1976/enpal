@@ -104,7 +104,7 @@ Findet die Integration bei aktiver Wallbox-Steuerung keinen passenden Status-Sen
 - **Wallbox App / Add-on im WebSocket-Modus deaktivieren.** Es wird nicht mehr gebraucht und kann sonst mit der direkten Steuerung kollidieren.
 - **Mehrdeutige Sensoren** (gleicher Name in mehreren Gruppen) aktualisieren erst im Vollabgleich-Intervall statt in Echtzeit.
 - **WebSocket-Verfügbarkeit:** Nicht alle Enpal-Boxen unterstützen WebSocket. Die Integration erkennt das automatisch und fällt im Zweifel auf HTML-Polling zurück.
-- **Sensor-Unterschiede zwischen den Modi:** Im WebSocket-Modus stehen teilweise andere Sensoren zur Verfügung als im HTML-Modus. Siehe [Sensor-Vergleich](SENSOR_COMPARISON.md) für Details.
+- **Sensor-Unterschiede zwischen den Modi:** Im WebSocket-Modus stehen teilweise andere Sensoren zur Verfügung als im HTML-Modus. Siehe [Sensor-Vergleich](https://github.com/derolli1976/enpal/blob/54d5e07575d3e41212d65cd01064317df285dc54/docs/SENSOR_COMPARISON.md) für Details.
 - **Nur 1. Generation Enpal Boxen** mit lokaler Weboberfläche werden unterstützt.
 
 ---

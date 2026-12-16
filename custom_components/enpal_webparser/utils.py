@@ -11,7 +11,7 @@
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.x and later.
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # See README.md for setup and usage instructions.
 #
@@ -28,12 +28,18 @@ from .const import (
     DEFAULT_UNITS,
     DEVICE_CLASS_OVERRIDES,
     ENPAL_TIMESTAMP_FORMAT,
-    LEGACY_GROUP_CHOICES,
+    NUMERIC_DEVICE_CLASSES,
     SENSOR_KEY_ALIASES,
     UNIT_DEVICE_CLASS_MAP,
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def box_base_url(url: str) -> str:
+    """'http://ip/deviceMessages' -> 'http://ip' (the stored URL keeps its
+    historic form; only the HTML and WebSocket modes read that page)."""
+    return url.replace("/deviceMessages", "").rstrip("/")
 
 # --- Inverter System State Bit-Definitionen ---
 # Fallback labels (Huawei "State 1" register) for blobs that carry no per-bit
@@ -98,7 +104,6 @@ def expand_inverter_system_state(group: str, raw_text: str, timestamp_iso: Optio
             "value": compact,
             "unit": None,
             "device_class": None,
-            "enabled": True,
             "enpal_last_update": timestamp_iso,
             "group": group,
         })
@@ -119,7 +124,6 @@ def expand_inverter_system_state(group: str, raw_text: str, timestamp_iso: Optio
         "value": dec,
         "unit": None,
         "device_class": None,
-        "enabled": True,
         "enpal_last_update": timestamp_iso,
         "group": group,
     })
@@ -137,7 +141,6 @@ def expand_inverter_system_state(group: str, raw_text: str, timestamp_iso: Optio
         "value": summary[:240],
         "unit": None,
         "device_class": None,
-        "enabled": True,
         "enpal_last_update": timestamp_iso,
         "group": group,
     })
@@ -150,7 +153,6 @@ def expand_inverter_system_state(group: str, raw_text: str, timestamp_iso: Optio
             "value": "on" if active else "off",
             "unit": None,
             "device_class": None,  # no binary_sensor here, just a regular sensor with on/off
-            "enabled": True,
             "enpal_last_update": timestamp_iso,
             "group": group,
         })
@@ -172,16 +174,46 @@ def make_id(name: str) -> str:
     return name.strip("_")
 
 
-# Matches the firmware string in the deviceMessages page sidebar, e.g.
-# "Solar Rel. 8.46.4-355926 (21.05.2025)" -> "8.46.4"
+# Matches the firmware string in the sidebar of every page of the box, e.g.
+# "Solar Rel. 8.46.4-355926 (21.05.2025)" -> "8.46.4" (up to ~8.52) or
+# "Smart Energy Manager 8.53.2-1255764 (02.12.2026)" -> "8.53.2" (8.53+).
+# The product name alone (page title, heading) carries no digits and does not
+# match.
 FIRMWARE_VERSION_RE = re.compile(
-    r"Solar\s+Rel\.\s*([0-9]+(?:\.[0-9]+)*)",
+    r"(?:Solar\s+Rel\.|Smart\s+Energy\s+Manager)\s*([0-9]+(?:\.[0-9]+)+)",
     re.IGNORECASE,
 )
 
+# Product name on the start page of the box (title and main heading).
+ENPAL_PRODUCT_NAME = "Smart Energy Manager"
+
+
+def is_enpal_web_page(html: Optional[str]) -> bool:
+    """Whether a page belongs to the web interface of an Enpal Box.
+
+    Recognises the start page (title/heading "Smart Energy Manager"), the
+    firmware line of the sidebar that every page shows, and the heading of
+    the deviceMessages page of older firmware.
+    """
+    if not html:
+        return False
+    if FIRMWARE_VERSION_RE.search(html):
+        return True
+    soup = BeautifulSoup(html, "html.parser")
+    title = soup.title.get_text(strip=True) if soup.title else ""
+    if title == ENPAL_PRODUCT_NAME:
+        return True
+    for heading in soup.find_all("h1"):
+        text = heading.get_text(" ", strip=True)
+        if text == ENPAL_PRODUCT_NAME or (
+            text == "Device Messages" and "m-3" in (heading.get("class") or [])
+        ):
+            return True
+    return False
+
 
 def parse_firmware_version(html: Optional[str]) -> Optional[str]:
-    """Extract the Enpal firmware version from the deviceMessages HTML.
+    """Extract the Enpal firmware version from any page of the box.
 
     Returns the dotted version string (e.g. "8.46.4") or None if not found.
     """
@@ -275,11 +307,7 @@ def normalize_value_and_unit(
     """
 
     # determine if the context is suggesting a numeric value
-    numeric_device_classes = {
-        "energy", "power", "voltage", "current", "temperature",
-        "frequency", "battery", "humidity", "pressure"
-    }
-    numeric_context = (unit is not None) or (device_class in numeric_device_classes) or is_strict_number(value_raw)
+    numeric_context = (unit is not None) or (device_class in NUMERIC_DEVICE_CLASSES) or is_strict_number(value_raw)
 
     if not numeric_context:
         # not a numeric context, return raw value and no unit
@@ -303,44 +331,16 @@ def normalize_value_and_unit(
     return value_clean, unit_out
 
 
-def excluded_groups_from_options(options: Dict[str, Any]) -> List[str]:
-    """Effective exclusion list for a config entry.
-
-    Newer entries store "excluded_groups" directly. Older entries only carry
-    the positive "groups" selection; groups the user could not have seen in
-    that UI (added later, e.g. "ControlBox") must not count as deselected, so
-    the fallback only excludes groups from the legacy choice list.
-    """
-    excluded = options.get("excluded_groups")
-    if excluded is not None:
-        return list(excluded)
-    selected = options.get("groups") or []
-    return [g for g in LEGACY_GROUP_CHOICES if g not in selected]
-
-
-def parse_enpal_html_sensors(
-    html: str,
-    groups: List[str],
-    excluded_groups: Optional[List[str]] = None,
-) -> List[Dict[str, Any]]:
+def parse_enpal_html_sensors(html: str) -> List[Dict[str, Any]]:
     """Parse the HTML content and extract sensor data.
 
-    Every card is parsed regardless of the group selection; groups are
-    discovered dynamically from the card headers. Deselected groups only
-    control the entity's registry default (``enabled``), so new groups
-    introduced by a firmware update are active without reconfiguration.
-    ``excluded_groups`` defaults to the groups missing from ``groups`` among
-    the known defaults (backward-compatible call signature).
+    Every card is parsed; groups are discovered dynamically from the card
+    headers, so groups introduced by a firmware update need no
+    reconfiguration.
     """
-    from .const import DEFAULT_GROUPS
-
-    if excluded_groups is None:
-        excluded_groups = [g for g in DEFAULT_GROUPS if g not in groups]
-
     soup = BeautifulSoup(html, 'html.parser')
     sensors: List[Dict[str, Any]] = []
     parsed_cards: List[str] = []
-    disabled_cards: List[str] = []
 
     for card in soup.find_all("div", class_="card"):
         if not isinstance(card, Tag):
@@ -349,27 +349,19 @@ def parse_enpal_html_sensors(
         group = extract_group_from_card(card)
         if not group:
             continue
-        if group in excluded_groups:
-            disabled_cards.append(group)
 
-        card_sensors = parse_card_rows(card, group, excluded_groups)
+        card_sensors = parse_card_rows(card, group)
         parsed_cards.append(f"{group}={len(card_sensors)}")
         sensors.extend(card_sensors)
 
     if not sensors:
         _LOGGER.warning(
-            "[Enpal] No sensors parsed from %d bytes of HTML. Cards read: %s. "
-            "Cards whose entities default to disabled: %s",
+            "[Enpal] No sensors parsed from %d bytes of HTML. Cards read: %s",
             len(html or ""),
             ", ".join(parsed_cards) or "none",
-            ", ".join(disabled_cards) or "none",
         )
     else:
-        _LOGGER.debug(
-            "[Enpal] Parsed cards: %s. Disabled-by-default cards: %s",
-            ", ".join(parsed_cards) or "none",
-            ", ".join(disabled_cards) or "none",
-        )
+        _LOGGER.debug("[Enpal] Parsed cards: %s", ", ".join(parsed_cards) or "none")
 
     # Calculate missing current sensors from power and voltage (I = P / U)
     sensors = add_calculated_current_sensors(sensors)
@@ -395,7 +387,7 @@ def is_note_cell(cell: Tag) -> bool:
     return "pi-note-cell" in classes and cell.has_attr("colspan")
 
 
-def parse_card_rows(card: Tag, group: str, excluded_groups: List[str]) -> List[Dict[str, Any]]:
+def parse_card_rows(card: Tag, group: str) -> List[Dict[str, Any]]:
     """Extracts sensors from a group."""
     rows = card.find_all("tr")[1:]  # assume first row == header
     sensor_list: List[Dict[str, Any]] = []
@@ -428,7 +420,6 @@ def parse_card_rows(card: Tag, group: str, excluded_groups: List[str]) -> List[D
             "value": value_clean,
             "unit": unit,
             "device_class": device_class,
-            "enabled": group not in excluded_groups,
             "enpal_last_update": timestamp_iso,
             "group": group,  # Add group for later filtering
         }
@@ -439,15 +430,9 @@ def parse_card_rows(card: Tag, group: str, excluded_groups: List[str]) -> List[D
 
         # Trigger if the raw value matches the bit pattern (Regex) OR
         # if it's very long and contains "Bits". Works independent of sensor name/ID.
-        should_expand = False
-        try:
-            if isinstance(value_raw, str):
-                if INV_STATE_RE.search(value_raw):
-                    should_expand = True
-                elif len(value_raw) > 200 and "Bits" in value_raw:
-                    should_expand = True
-        except Exception as ex:
-            _LOGGER.debug("[Enpal] INV expand check failed: %s", ex)
+        should_expand = bool(INV_STATE_RE.search(value_raw)) or (
+            len(value_raw) > 200 and "Bits" in value_raw
+        )
 
         if should_expand:
             expanded = expand_inverter_system_state(group, value_raw, timestamp_iso)
@@ -458,8 +443,6 @@ def parse_card_rows(card: Tag, group: str, excluded_groups: List[str]) -> List[D
 
             # Add the new split sensors (if any)
             if expanded:
-                for exp in expanded:
-                    exp["enabled"] = group not in excluded_groups
                 sensor_list.extend(expanded)
                 _LOGGER.debug(
                     "[Enpal] Expanded inverter state into %d sensors (group=%s, base=%s)",
@@ -491,6 +474,10 @@ def parse_timestamp(raw: Optional[str]) -> Optional[str]:
         return raw
 
 
+# Per-phase PowerSensor readings: Current/Power.AC/Voltage.Phase.A/B/C.
+_PHASE_READING_RE = re.compile(r"(current|power_ac|voltage)_phase_([abc])")
+
+
 def add_calculated_current_sensors(sensors: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Calculate missing PowerSensor current sensors from power and voltage.
     
@@ -506,58 +493,31 @@ def add_calculated_current_sensors(sensors: List[Dict[str, Any]]) -> List[Dict[s
     Returns:
         Updated sensor list with calculated current sensors added (if missing)
     """
-    # First, check if current sensors already exist
+    # Current readings the box provides itself, and the power and voltage
+    # readings per phase (a later reading of the same phase wins).
     existing_current_sensors = set()
+    power_sensors: Dict[str, Dict[str, Any]] = {}
+    voltage_sensors: Dict[str, Dict[str, Any]] = {}
     for sensor in sensors:
-        name = sensor.get("name", "")
-        group = sensor.get("group", "")
-        
-        if group == "PowerSensor":
-            sensor_id = make_id(name)
-            # Check for existing current sensors
-            if "current_phase_a" in sensor_id:
-                existing_current_sensors.add("a")
-            elif "current_phase_b" in sensor_id:
-                existing_current_sensors.add("b")
-            elif "current_phase_c" in sensor_id:
-                existing_current_sensors.add("c")
-    
+        if sensor.get("group", "") != "PowerSensor":
+            continue
+        match = _PHASE_READING_RE.search(make_id(sensor.get("name", "")))
+        if match is None:
+            continue
+        kind, phase = match.groups()
+        if kind == "current":
+            existing_current_sensors.add(phase)
+        elif kind == "power_ac":
+            power_sensors[phase] = sensor
+        else:
+            voltage_sensors[phase] = sensor
+
     # If all current sensors already exist, skip calculation
     if len(existing_current_sensors) == 3:
         _LOGGER.debug(
             "[Enpal] PowerSensor current sensors already provided by Enpal box, skipping calculation"
         )
         return sensors
-    
-    # Find power and voltage values for each phase
-    power_sensors = {}
-    voltage_sensors = {}
-    
-    for sensor in sensors:
-        name = sensor.get("name", "")
-        group = sensor.get("group", "")
-        
-        # Only process PowerSensor group
-        if group != "PowerSensor":
-            continue
-        
-        # Generate a normalized ID from the name for matching
-        sensor_id = make_id(name)
-        
-        # Collect power values (Power.AC.Phase.A/B/C)
-        if "power_ac_phase_a" in sensor_id:
-            power_sensors["a"] = sensor
-        elif "power_ac_phase_b" in sensor_id:
-            power_sensors["b"] = sensor
-        elif "power_ac_phase_c" in sensor_id:
-            power_sensors["c"] = sensor
-        # Collect voltage values (Voltage.Phase.A/B/C)
-        elif "voltage_phase_a" in sensor_id:
-            voltage_sensors["a"] = sensor
-        elif "voltage_phase_b" in sensor_id:
-            voltage_sensors["b"] = sensor
-        elif "voltage_phase_c" in sensor_id:
-            voltage_sensors["c"] = sensor
     
     # Calculate current for each phase where both power and voltage are available
     calculated_count = 0
@@ -571,11 +531,15 @@ def add_calculated_current_sensors(sensors: List[Dict[str, Any]]) -> List[Dict[s
         
         if not power_sensor or not voltage_sensor:
             continue
-            
+        # Enpal API mode keeps unavailable readings in the list (value None);
+        # never derive a current from them.
+        if not power_sensor.get("available", True) or not voltage_sensor.get("available", True):
+            continue
+
         try:
-            # Get numeric values as strings, then convert to float
-            power_str = get_numeric_value(power_sensor.get("value", ""))
-            voltage_str = get_numeric_value(voltage_sensor.get("value", ""))
+            # Values are strings in HTML mode and numbers in Enpal API mode.
+            power_str = get_numeric_value(str(power_sensor.get("value", "")))
+            voltage_str = get_numeric_value(str(voltage_sensor.get("value", "")))
             
             if not power_str or not voltage_str:
                 continue
@@ -596,9 +560,6 @@ def add_calculated_current_sensors(sensors: List[Dict[str, Any]]) -> List[Dict[s
                 "value": str(round(current_value, 2)),
                 "unit": "A",
                 "device_class": "current",
-                # Inherit the registry default from the source sensor so a
-                # deselected PowerSensor group stays disabled.
-                "enabled": power_sensor.get("enabled", True),
                 "enpal_last_update": power_sensor.get("enpal_last_update") or voltage_sensor.get("enpal_last_update"),
                 "group": "PowerSensor",
             }

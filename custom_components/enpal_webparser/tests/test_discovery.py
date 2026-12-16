@@ -11,7 +11,7 @@
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.x and later.
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # To run: pytest custom_components/enpal_webparser/tests/test_discovery.py
 #
@@ -20,37 +20,47 @@ import ipaddress
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
+from custom_components.enpal_webparser import discovery
 from custom_components.enpal_webparser.discovery import (
-    get_local_subnets,
+    async_get_local_subnets,
     check_enpal_device,
 )
 
 
-def test_get_local_subnets_basic():
-    """Test that get_local_subnets returns valid IPv4Network objects."""
-    subnets = get_local_subnets()
-    
-    assert isinstance(subnets, list)
-    
-    # Should return at least one subnet (or fallback)
-    assert len(subnets) > 0
-    
-    # All results should be IPv4Network objects
-    for subnet in subnets:
-        assert isinstance(subnet, ipaddress.IPv4Network)
-        
-        # Should be a valid CIDR subnet (not just single IP)
-        assert subnet.prefixlen >= 8  # At least /8
-        assert subnet.prefixlen <= 30  # At most /30
+def _adapter(name, *addresses, enabled=True):
+    return {
+        "name": name, "enabled": enabled, "auto": enabled, "default": False,
+        "index": None, "ipv6": [],
+        "ipv4": [{"address": a, "network_prefix": p} for a, p in addresses],
+    }
 
 
-def test_get_local_subnets_excludes_localhost():
-    """Test that localhost (127.x.x.x) is excluded from subnets."""
-    subnets = get_local_subnets()
-    
-    for subnet in subnets:
-        # No subnet should be in the 127.0.0.0/8 range
-        assert not subnet.overlaps(ipaddress.IPv4Network("127.0.0.0/8"))
+@pytest.mark.asyncio
+async def test_subnets_come_from_home_assistant_network_adapters(monkeypatch):
+    adapters = [
+        _adapter("lo", ("127.0.0.1", 8)),
+        _adapter("eth0", ("192.168.178.20", 24)),
+        _adapter("docker0", ("172.17.0.1", 16)),
+        _adapter("wlan0", ("192.168.2.5", 24), enabled=False),
+        _adapter("eth0:1", ("192.168.178.21", 24)),  # same network again
+    ]
+    monkeypatch.setattr(discovery.network, "async_get_adapters", AsyncMock(return_value=adapters))
+
+    subnets = await async_get_local_subnets(MagicMock())
+    assert subnets == [
+        ipaddress.IPv4Network("192.168.178.0/24"),
+        ipaddress.IPv4Network("192.168.2.0/24"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_subnets_fall_back_without_a_home_network(monkeypatch):
+    adapters = [_adapter("lo", ("127.0.0.1", 8)), _adapter("eth0", ("10.0.0.5", 8))]
+    monkeypatch.setattr(discovery.network, "async_get_adapters", AsyncMock(return_value=adapters))
+
+    assert await async_get_local_subnets(MagicMock()) == [
+        ipaddress.IPv4Network("192.168.1.0/24")
+    ]
 
 
 @pytest.mark.asyncio
@@ -112,3 +122,98 @@ async def test_check_enpal_device_not_reachable():
         result = await check_enpal_device(hass, "192.168.1.1")
         
         assert result is None
+
+
+# ---------------------------------------------------------------------------
+# Enpal API status endpoint as second marker
+# ---------------------------------------------------------------------------
+
+async def _serve(routes):
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+
+    app = web.Application()
+    for path, handler in routes.items():
+        app.router.add_get(path, handler)
+    server = TestServer(app)
+    await server.start_server()
+    return server
+
+
+async def _check_against(routes):
+    import aiohttp
+
+    server = await _serve(routes)
+    try:
+        async with aiohttp.ClientSession() as session:
+            with patch('custom_components.enpal_webparser.discovery.async_get_clientsession',
+                       return_value=session):
+                host = f"{server.host}:{server.port}"
+                return host, await check_enpal_device(MagicMock(), host)
+    finally:
+        await server.close()
+
+
+@pytest.mark.asyncio
+async def test_check_enpal_device_by_psk_status_only():
+    from aiohttp import web
+
+    async def _status(request):
+        return web.Response(text="0")
+
+    host, result = await _check_against({"/api/psk/status": _status})
+    assert result == f"http://{host}/deviceMessages"
+
+
+@pytest.mark.asyncio
+async def test_check_enpal_device_by_psk_status_object():
+    from aiohttp import web
+
+    async def _status(request):
+        return web.json_response({"smartEnergyManagerVersion": "9.1.0",
+                                  "customIntegrationInterfaceVersion": "0.2.0",
+                                  "enrolmentFor": 0, "pskConfigured": False})
+
+    async def _other_json(request):
+        return web.json_response({"status": "ok"})
+
+    host, result = await _check_against({"/api/psk/status": _status})
+    assert result == f"http://{host}/deviceMessages"
+    _, result = await _check_against({"/api/psk/status": _other_json})
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_check_enpal_device_ignores_other_numeric_pages():
+    from aiohttp import web
+
+    async def _html(request):
+        return web.Response(text="<html>router</html>")
+
+    async def _big_number(request):
+        return web.Response(text="123456")
+
+    _, result = await _check_against({"/api/psk/status": _html})
+    assert result is None
+    _, result = await _check_against({"/api/psk/status": _big_number})
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_check_enpal_device_prefers_device_messages():
+    from aiohttp import web
+
+    calls = []
+
+    async def _device_messages(request):
+        calls.append("deviceMessages")
+        return web.Response(text='<h1 class="m-3">Device Messages</h1>', content_type="text/html")
+
+    async def _status(request):
+        calls.append("status")
+        return web.Response(text="0")
+
+    host, result = await _check_against({"/deviceMessages": _device_messages,
+                                         "/api/psk/status": _status})
+    assert result == f"http://{host}/deviceMessages"
+    assert calls == ["deviceMessages"]

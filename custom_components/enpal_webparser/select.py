@@ -12,20 +12,31 @@
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.x and later.
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # See README.md for setup and usage instructions.
 #
 
-import asyncio
 import logging
+import time
 
 from homeassistant.components.select import SelectEntity
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import DOMAIN, WALLBOX_LEGACY_MODE_MAP, WALLBOX_MODE_MAP
+from .const import (
+    DEFAULT_INTERVAL,
+    WALLBOX_LEGACY_MODE_MAP,
+    WALLBOX_MODE_MAP,
+    wallbox_pending_timeout,
+)
 from .devices import GROUP_WALLBOX, EnpalDeviceEntity
-from .wallbox_api import WallboxApiClient
+from .wallbox_api import (
+    WALLBOX_MODE_UNIQUE_ID,
+    WallboxApiClient,
+    async_on_wallbox,
+    wallbox_sensor_entity_id,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,44 +45,48 @@ REVERSE_MODE_MAP = {v.lower(): k for k, v in WALLBOX_MODE_MAP.items()}
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    if not config_entry.options.get("use_wallbox", False):
-        return
+    """Add the mode select once the box delivers wallbox values."""
+    interval = config_entry.options.get("interval", DEFAULT_INTERVAL)
 
-    # Use shared wallbox client from entry data
-    entry_data = hass.data[DOMAIN].get(config_entry.entry_id, {})
-    api_client = entry_data.get("wallbox_client")
-    if api_client is None:
-        _LOGGER.error("[Enpal] No wallbox client available, skipping select setup")
-        return
+    def _add() -> None:
+        api_client = config_entry.runtime_data.wallbox_client
+        async_add_entities([EnpalWallboxModeSelect(hass, api_client, interval)], True)
 
-    async_add_entities([EnpalWallboxModeSelect(hass, api_client)], True)
+    async_on_wallbox(hass, config_entry, _add)
 
 
 class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
     _enpal_group = GROUP_WALLBOX
 
-    def __init__(self, hass, api_client: WallboxApiClient):
+    def __init__(self, hass, api_client: WallboxApiClient, interval: int = DEFAULT_INTERVAL):
         """Initialize the wallbox mode selector.
         
         Args:
             hass: Home Assistant instance
             api_client: Wallbox API client instance
+            interval: Polling interval of the entry in seconds
         """
         self._hass = hass
         self._api_client = api_client
-        self._attr_name = "Wallbox Mode"
+        # "Mode", not "Charging mode": that is the name of the mode sensor
+        # on the same device.
+        self._attr_translation_key = "mode"
         self._attr_unique_id = "enpal_wallbox_mode_select"
+        # Entity id as before 4.0.0 ("Wallbox Mode").
+        self.entity_id = "select.wallbox_mode"
         self._attr_options = list(WALLBOX_MODE_MAP.values())
         self._current_option = None
         self._pending_change = None
+        self._pending_since = 0.0
+        self._pending_timeout = wallbox_pending_timeout(interval)
 
     async def async_added_to_hass(self):
         """Register state change listener when entity is added."""
-        async_track_state_change_event(
+        self.async_on_remove(async_track_state_change_event(
             self._hass,
-            "sensor.wallbox_lademodus",
+            wallbox_sensor_entity_id(self._hass, WALLBOX_MODE_UNIQUE_ID),
             self._handle_mode_change
-        )
+        ))
         await self.async_update()
 
     async def _handle_mode_change(self, event):
@@ -84,8 +99,24 @@ class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
     def current_option(self) -> str | None:
        return self._pending_change or self._current_option or "Nicht verfügbar"
 
+    def _expire_pending(self) -> None:
+        """Drop a requested mode the wallbox did not confirm in time.
+
+        Home Assistant polls the select, so this runs at least every 30 s.
+        """
+        if (self._pending_change is not None
+                and time.monotonic() - self._pending_since > self._pending_timeout):
+            _LOGGER.warning(
+                "[Enpal] The wallbox mode did not change to %s within %d s",
+                self._pending_change, self._pending_timeout,
+            )
+            self._pending_change = None
+
     async def async_update(self):
-        mode_entity = self._hass.states.get("sensor.wallbox_lademodus")
+        self._expire_pending()
+        mode_entity = self._hass.states.get(
+            wallbox_sensor_entity_id(self._hass, WALLBOX_MODE_UNIQUE_ID)
+        )
         if not mode_entity or mode_entity.state in ("unavailable", "unknown", None):
             # Expected during startup: the select platform is set up before the
             # sensor platform has created sensor.wallbox_lademodus (the WebSocket
@@ -125,10 +156,20 @@ class EnpalWallboxModeSelect(EnpalDeviceEntity, SelectEntity):
             return
         
         self._pending_change = option
+        self._pending_since = time.monotonic()
         self.async_write_ha_state()
 
-        # Call API and refresh sensors
-        await self._api_client.call_and_refresh_sensors(
-            f"/set_{key}",
-            sensor_entities=["sensor.wallbox_lademodus"]
-        )
+        # Call API and refresh sensors. The clients raise when the change
+        # fails; do not keep showing the rejected option.
+        try:
+            success = await self._api_client.call_and_refresh_sensors(
+                f"/set_{key}",
+                sensor_entities=[wallbox_sensor_entity_id(self._hass, WALLBOX_MODE_UNIQUE_ID)]
+            )
+        except HomeAssistantError:
+            self._pending_change = None
+            self.async_write_ha_state()
+            raise
+        if not success:
+            self._pending_change = None
+            self.async_write_ha_state()

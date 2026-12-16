@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from custom_components.enpal_webparser.entity_factory import (
     build_sensor_entity,
     EnpalBaseSensor,
@@ -98,7 +99,8 @@ def test_sensor_device_info_follows_group():
     sensor = build_sensor_entity(sensor_dict, DummyCoordinator())
     device_info = sensor.device_info
     assert device_info.get("identifiers") == {("enpal_webparser", "enpal_device_battery")}
-    assert device_info.get("via_device") == ("enpal_webparser", "enpal_device")
+    # No link before the entity is added; never the deprecated via_device.
+    assert "via_device" not in device_info
 
 
 def test_native_value_falls_back_to_restored_value():
@@ -173,10 +175,20 @@ class _FakeState:
         self.state = state
 
 
+class _FakeRegistry:
+    """Entity registry stub: unique id -> entity id of renamed entities."""
+    def __init__(self, entity_ids: dict | None = None):
+        self._entity_ids = entity_ids or {}
+
+    def async_get_entity_id(self, domain, platform, unique_id):
+        return self._entity_ids.get(unique_id)
+
+
 class _FakeHass:
     """Minimal hass stub with a states registry."""
-    def __init__(self, states_map: dict):
+    def __init__(self, states_map: dict, entity_ids: dict | None = None):
         self._map = states_map
+        self.data = {er.DATA_REGISTRY: _FakeRegistry(entity_ids)}
 
     class _States:
         def __init__(self, m):
@@ -199,7 +211,7 @@ def _wallbox_power_sensor(status_state: str | None):
         "enabled": True,
         "group": "Wallbox",
     }
-    entity = build_sensor_entity(sensor_dict, DummyCoordinator(), use_wallbox=True)
+    entity = build_sensor_entity(sensor_dict, DummyCoordinator())
     assert isinstance(entity, EnpalWallboxPowerSensor)
 
     if status_state is not None:
@@ -231,6 +243,24 @@ def test_wallbox_power_passthrough_when_status_missing():
     assert "enpal_raw_value" not in entity.extra_state_attributes
 
 
+@pytest.mark.parametrize("status", ["unavailable", "unknown"])
+def test_wallbox_power_passthrough_when_status_not_known(status):
+    """An unknown status (startup, outage) must not force 0 W while charging."""
+    entity = _wallbox_power_sensor(status)
+    assert entity.native_value == "4500"
+    assert "enpal_raw_value" not in entity.extra_state_attributes
+    assert "enpal_zero_reason" not in entity.extra_state_attributes
+
+
+def test_wallbox_power_follows_a_renamed_status_sensor():
+    entity = _wallbox_power_sensor(None)
+    entity.hass = _FakeHass(
+        {"sensor.carport_wallbox_status": _FakeState("connected")},
+        {"wallbox_status": "sensor.carport_wallbox_status"},
+    )
+    assert entity.native_value == 0
+
+
 def test_wallbox_current_sensor_zero_override():
     """Current sensor also gets zero-override treatment."""
     sensor_dict = {
@@ -241,22 +271,9 @@ def test_wallbox_current_sensor_zero_override():
         "enabled": True,
         "group": "Wallbox",
     }
-    entity = build_sensor_entity(sensor_dict, DummyCoordinator(), use_wallbox=True)
+    entity = build_sensor_entity(sensor_dict, DummyCoordinator())
     assert isinstance(entity, EnpalWallboxPowerSensor)
     entity.hass = _FakeHass({"sensor.wallbox_status": _FakeState("connected")})
     assert entity.native_value == 0
-
-
-def test_wallbox_power_not_used_without_flag():
-    """Without use_wallbox=True, the regular base sensor is returned."""
-    sensor_dict = {
-        "name": "Power Wallbox Connector 1 Charging",
-        "value": "4500",
-        "unit": "W",
-        "device_class": "power",
-    }
-    entity = build_sensor_entity(sensor_dict, DummyCoordinator(), use_wallbox=False)
-    assert isinstance(entity, EnpalBaseSensor)
-    assert not isinstance(entity, EnpalWallboxPowerSensor)
 
 

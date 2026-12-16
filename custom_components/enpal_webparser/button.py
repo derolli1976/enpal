@@ -12,7 +12,7 @@
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.x and later.
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # See README.md for setup and usage instructions.
 #
@@ -22,73 +22,70 @@ import logging
 from homeassistant.components.button import ButtonEntity
 from homeassistant.helpers.entity import EntityCategory
 
-from .const import DOMAIN
 from .devices import GROUP_WALLBOX, EnpalDeviceEntity
-from .wallbox_api import WallboxApiClient
+from .wallbox_api import (
+    WALLBOX_MODE_UNIQUE_ID,
+    WALLBOX_STATUS_UNIQUE_ID,
+    WallboxApiClient,
+    async_on_wallbox,
+    wallbox_sensor_entity_id,
+)
 
 
 _LOGGER = logging.getLogger(__name__)
 
-MODES = {
-    "eco": "Eco",
-    "full": "Full",
-    "solar": "Solar",
-    "smart": "Smart",
-}
+MODES = ("eco", "full", "solar", "smart")
 
 
 async def async_setup_entry(hass, config_entry, async_add_entities):
-    if not config_entry.options.get("use_wallbox", False):
-        _LOGGER.debug("[Enpal] Wallbox control is disabled, skipping button setup.")
-        return
+    """Add the wallbox buttons once the box delivers wallbox values."""
 
-    _LOGGER.info("[Enpal] Setting up Wallbox buttons")
+    def _add() -> None:
+        api_client = config_entry.runtime_data.wallbox_client
+        # The last argument is the entity id from before 4.0.0, when the
+        # buttons had German names ("Wallbox Ladevorgang starten").
+        buttons = [
+            EnpalWallboxButton(hass, api_client, "start", "start_charging",
+                               "button.wallbox_ladevorgang_starten"),
+            EnpalWallboxButton(hass, api_client, "stop", "stop_charging",
+                               "button.wallbox_ladevorgang_stoppen"),
+        ]
+        for mode in MODES:
+            buttons.append(EnpalWallboxButton(
+                hass, api_client, f"set_{mode}", f"set_mode_{mode}",
+                f"button.wallbox_modus_{mode}_aktivieren",
+            ))
+        async_add_entities(buttons)
+        _LOGGER.info("[Enpal] Wallbox buttons added")
 
-    # Use shared wallbox client from entry data
-    entry_data = hass.data[DOMAIN].get(config_entry.entry_id, {})
-    api_client = entry_data.get("wallbox_client")
-    if api_client is None:
-        _LOGGER.error("[Enpal] No wallbox client available, skipping button setup")
-        return
-
-    buttons = [
-        EnpalWallboxButton(hass, api_client, "Ladevorgang starten", "start", "start"),
-        EnpalWallboxButton(hass, api_client, "Ladevorgang stoppen", "stop", "stop"),
-    ]
-
-    for key, label in MODES.items():
-        button_name = f"Modus {label} aktivieren"
-        buttons.append(EnpalWallboxButton(hass, api_client, button_name, f"set_{key}", f"set_{key}"))
-        _LOGGER.debug("[Enpal] Added button for mode: %s", button_name)
-
-    async_add_entities(buttons)
-    _LOGGER.info("[Enpal] Wallbox buttons successfully added")
+    async_on_wallbox(hass, config_entry, _add)
 
 
 class EnpalWallboxButton(EnpalDeviceEntity, ButtonEntity):
     _enpal_group = GROUP_WALLBOX
 
-    def __init__(self, hass, api_client: WallboxApiClient, name: str, action: str, unique_id: str):
+    def __init__(self, hass, api_client: WallboxApiClient, action: str,
+                 translation_key: str, entity_id: str):
         """Initialize the wallbox button.
-        
+
         Args:
             hass: Home Assistant instance
             api_client: Wallbox API client instance
-            name: Display name for the button
-            action: Action to perform (start, stop, set_eco, set_solar, set_full)
-            unique_id: Unique identifier for the entity
+            action: Action to perform (start, stop, set_eco, set_full, set_solar, set_smart)
+            translation_key: Key of the button name in the translations
+            entity_id: Suggested entity id (the one from before 4.0.0)
         """
         self._hass = hass
         self._api_client = api_client
         self._action = action
-        self._attr_name = f"Wallbox {name}"
-        self._attr_unique_id = f"enpal_wallbox_button_{unique_id}"
+        self._attr_translation_key = translation_key
+        self._attr_unique_id = f"enpal_wallbox_button_{action}"
+        self.entity_id = entity_id
         self._attr_entity_category = EntityCategory.CONFIG
-        _LOGGER.debug("[Enpal] Created button entity: %s (action: %s)", self._attr_name, self._action)
 
     async def async_press(self):
         """Handle button press."""
-        _LOGGER.info("[Enpal] Button pressed: %s", self._attr_name)
+        _LOGGER.info("[Enpal] Button pressed: %s", self.entity_id)
         
         # Map action to API client method
         action_map = {
@@ -110,7 +107,7 @@ class EnpalWallboxButton(EnpalDeviceEntity, ButtonEntity):
         await self._api_client.call_and_refresh_sensors(
             endpoint,
             sensor_entities=[
-                "sensor.wallbox_lademodus",
-                "sensor.wallbox_status",
+                wallbox_sensor_entity_id(self._hass, WALLBOX_MODE_UNIQUE_ID),
+                wallbox_sensor_entity_id(self._hass, WALLBOX_STATUS_UNIQUE_ID),
             ]
         )

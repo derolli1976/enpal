@@ -6,13 +6,14 @@
 #
 # Description:
 #   Network discovery utilities for finding Enpal boxes on the local network.
-#   Scans subnet for devices responding to /deviceMessages endpoint.
+#   Scans the subnet for the start page or /deviceMessages page of the box,
+#   with the Enpal API status endpoint as fallback.
 #
 # Author:       Oliver Stock (github.com/derolli1976)
 # License:      MIT
 # Repository:   https://github.com/derolli1976/enpal
 #
-# Compatible with Home Assistant Core 2024.x and later.
+# Compatible with Home Assistant Core 2026.10 and later.
 #
 # See README.md for setup and usage instructions.
 #
@@ -22,13 +23,7 @@ import ipaddress
 import logging
 from typing import List, Optional
 
-try:
-    import psutil
-    HAS_PSUTIL = True
-except ImportError:
-    HAS_PSUTIL = False
-
-from bs4 import BeautifulSoup
+from homeassistant.components import network
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
@@ -36,101 +31,121 @@ _LOGGER = logging.getLogger(__name__)
 
 # Enpal device identification markers
 DEVICE_MESSAGES_PATH = "/deviceMessages"
-IDENTIFY_TEXT = "Device Messages"
-IDENTIFY_CLASS = "m-3"
 
 
-def get_local_subnets() -> List[ipaddress.IPv4Network]:
-    """Get all local network subnets from the host machine.
-    
-    Uses psutil if available for cross-platform network detection.
-    Only returns 192.168.x.x subnets (consumer/home networks).
-    
-    Returns:
-        List of IPv4Network objects representing local 192.168.x.x subnets
+async def async_get_local_subnets(hass: HomeAssistant) -> List[ipaddress.IPv4Network]:
+    """Local 192.168.x.x subnets of the host, from Home Assistant's network adapters.
+
+    Every adapter counts (also disabled ones), only 192.168.x.x networks are
+    scanned (consumer/home networks).
     """
-    subnets = []
-    
-    if HAS_PSUTIL:
-        # Use psutil for reliable cross-platform network detection
-        try:
-            for iface, snics in psutil.net_if_addrs().items():
-                for snic in snics:
-                    # Check for IPv4 addresses
-                    if snic.family.name == 'AF_INET' and not snic.address.startswith("127."):
-                        try:
-                            # Create network from IP and netmask
-                            network = ipaddress.ip_network(
-                                f"{snic.address}/{snic.netmask}", 
-                                strict=False
-                            )
-                            
-                            # Only include 192.168.x.x subnets (consumer/home networks)
-                            if network.network_address.packed[0:2] == b'\xc0\xa8':  # 192.168 in bytes
-                                if network not in subnets:
-                                    subnets.append(network)
-                                    _LOGGER.info("[Enpal] Detected subnet: %s (interface: %s)", network, iface)
-                            else:
-                                _LOGGER.debug("[Enpal] Skipping non-192.168.x.x subnet: %s", network)
-                        except ValueError as e:
-                            _LOGGER.debug("[Enpal] Invalid network %s/%s: %s", snic.address, snic.netmask, e)
-        except Exception as e:
-            _LOGGER.warning("[Enpal] psutil subnet detection failed: %s", e)
-    else:
-        _LOGGER.warning("[Enpal] psutil not available, using fallback detection")
+    subnets: List[ipaddress.IPv4Network] = []
+
+    for adapter in await network.async_get_adapters(hass):
+        for ipv4 in adapter.get("ipv4", []):
+            address, prefix = ipv4.get("address"), ipv4.get("network_prefix")
+            if not address or prefix is None or address.startswith("127."):
+                continue
+            try:
+                subnet = ipaddress.ip_network(f"{address}/{prefix}", strict=False)
+            except ValueError as e:
+                _LOGGER.debug("[Enpal] Invalid network %s/%s: %s", address, prefix, e)
+                continue
+            if subnet.network_address.packed[0:2] != b'\xc0\xa8':  # 192.168
+                _LOGGER.debug("[Enpal] Skipping non-192.168.x.x subnet: %s", subnet)
+            elif subnet not in subnets:
+                subnets.append(subnet)
+                _LOGGER.info("[Enpal] Detected subnet: %s (interface: %s)",
+                             subnet, adapter.get("name"))
     
     # Fallback if no subnets found
     if not subnets:
         _LOGGER.warning("[Enpal] No 192.168.x.x subnets detected, using 192.168.1.0/24 as fallback")
-        try:
-            subnets.append(ipaddress.IPv4Network("192.168.1.0/24"))
-        except Exception:
-            pass
+        subnets.append(ipaddress.IPv4Network("192.168.1.0/24"))
     
     return subnets
 
 
+async def _probe_web_page(session, url: str, timeout: int) -> bool:
+    """Whether the URL serves a page of the Enpal Box web interface."""
+    from .utils import is_enpal_web_page
+
+    try:
+        async with session.get(url, timeout=timeout) as response:
+            if response.status != 200:
+                return False
+            html = await response.text()
+    except asyncio.TimeoutError:
+        return False  # Timeout is expected for non-responsive IPs
+    except Exception:
+        return False  # Connection errors are expected during scanning
+    return isinstance(html, str) and is_enpal_web_page(html)
+
+
+async def _probe_psk_status(session, ip: str, timeout: int) -> bool:
+    """Whether the host answers like the PSK status endpoint of the Enpal API.
+
+    The endpoint answers with a small JSON object (versions, PSK state,
+    setup window); early drafts answered with a bare number of seconds,
+    which is still accepted. It is only consulted when neither the start
+    page nor the deviceMessages page matched, e.g. on a box without web
+    interface.
+    """
+    from .api.enpal_api_client import STATUS_PATH, is_psk_status_answer
+
+    try:
+        async with session.get(f"http://{ip}{STATUS_PATH}", timeout=timeout) as response:
+            if response.status != 200:
+                return False
+            text = await response.text()
+    except asyncio.TimeoutError:
+        return False
+    except Exception:
+        return False
+    return isinstance(text, str) and is_psk_status_answer(text)
+
+
 async def check_enpal_device(hass: HomeAssistant, ip: str, timeout: int = 2) -> Optional[str]:
     """Check if a given IP address hosts an Enpal device.
-    
-    Uses the same detection method as the working reference implementation:
-    Looks for <h1 class="m-3">Device Messages</h1>
-    
+
+    Primary marker is the start page of the box (product name "Smart Energy
+    Manager" or the firmware line). Older firmware is recognised by its
+    deviceMessages page, boxes without web interface by the PSK status
+    endpoint of the Enpal API. The URL
+    keeps its historic form ending in /deviceMessages.
+
     Args:
         hass: Home Assistant instance
         ip: IP address to check
         timeout: Request timeout in seconds (default: 2)
-        
+
     Returns:
         Full URL if Enpal device found, None otherwise
     """
     url = f"http://{ip}{DEVICE_MESSAGES_PATH}"
-    
-    try:
-        session = async_get_clientsession(hass)
-        async with session.get(url, timeout=timeout) as response:
-            if response.status != 200:
-                return None
-            
-            # Parse HTML and look for Enpal-specific markers
-            html = await response.text()
-            soup = BeautifulSoup(html, "html.parser")
-            
-            # Look for <h1 class="m-3">Device Messages</h1>
-            h1 = soup.find("h1", class_=IDENTIFY_CLASS)
-            if h1 and h1.text.strip() == IDENTIFY_TEXT:
-                _LOGGER.info("[Enpal] Found Enpal device at %s", url)
-                return url
-                
-    except asyncio.TimeoutError:
-        pass  # Timeout is expected for non-responsive IPs
-    except Exception:
-        pass  # Connection errors are expected during scanning
-    
+    session = async_get_clientsession(hass)
+
+    for page in (f"http://{ip}/", url):
+        if await _probe_web_page(session, page, timeout):
+            _LOGGER.info("[Enpal] Found Enpal device at %s", page)
+            return url
+
+    if await _probe_psk_status(session, ip, timeout):
+        _LOGGER.info(
+            "[Enpal] Found a device with the Enpal API status endpoint at %s "
+            "(no deviceMessages page)", ip,
+        )
+        return url
+
     return None
 
 
-async def discover_enpal_devices(hass: HomeAssistant, progress_callback=None, max_hosts: int = 1024) -> List[str]:
+async def discover_enpal_devices(
+    hass: HomeAssistant,
+    progress_callback=None,
+    max_hosts: int = 1024,
+    stop_after_first: bool = False,
+) -> List[str]:
     """Discover Enpal devices on the local network.
     
     Scans all IP addresses in local subnets for Enpal devices.
@@ -139,13 +154,14 @@ async def discover_enpal_devices(hass: HomeAssistant, progress_callback=None, ma
         hass: Home Assistant instance
         progress_callback: Optional callback function(current, total) for progress updates
         max_hosts: Maximum number of hosts to scan (safety limit to prevent scanning huge networks)
+        stop_after_first: Stop after the batch that found a device
         
     Returns:
         List of discovered Enpal device URLs
     """
     _LOGGER.info("[Enpal] Starting Enpal device discovery")
     
-    subnets = get_local_subnets()
+    subnets = await async_get_local_subnets(hass)
     if not subnets:
         _LOGGER.warning("[Enpal] No subnets found for discovery")
         return []
@@ -216,6 +232,10 @@ async def discover_enpal_devices(hass: HomeAssistant, progress_callback=None, ma
             progress_callback(completed, total_ips)
         
         _LOGGER.debug("[Enpal] Discovery progress: %d/%d", completed, total_ips)
+
+        if stop_after_first and discovered_urls:
+            _LOGGER.info("[Enpal] Stopping the scan after the first device")
+            break
     
     _LOGGER.info("[Enpal] Discovery complete. Found %d device(s)", len(discovered_urls))
     return discovered_urls
@@ -239,7 +259,7 @@ async def quick_discover_enpal_devices(hass: HomeAssistant) -> List[str]:
     common_host_numbers = [1, 2, 10, 20, 50, 100, 150, 200, 250, 254]
     
     check_ips = []
-    subnets = get_local_subnets()
+    subnets = await async_get_local_subnets(hass)
     
     for subnet in subnets:
         # For each subnet, try common host numbers

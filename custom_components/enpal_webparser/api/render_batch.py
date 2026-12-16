@@ -35,7 +35,6 @@ the coordinator already performs, so the worst case degrades gracefully to
 plain interval polling.
 """
 
-import io
 import re
 import struct
 import logging
@@ -67,21 +66,27 @@ _MAX_VALUE_TOKENS = 4
 # parser splits into several sensors). Leave those to the full scrape.
 _MAX_VALUE_LEN = 200
 
+# String lengths are .NET 7-bit encoded int32 values: at most 5 bytes.
+# protocol.py has the same limit; both files stay free of package imports.
+_MAX_VLQ_BYTES = 5
 
-def _read_vlq(reader: io.BytesIO) -> int:
-    """Decode a 7-bit variable-length quantity."""
+
+def _read_vlq(raw: bytes, pos: int) -> tuple[int, int]:
+    """Decode the 7-bit variable-length quantity at *pos* in place.
+
+    Returns the value and the position after it. Raises ``ValueError`` for
+    a quantity longer than 5 bytes or one cut off by the end of *raw*.
+    """
     result = 0
-    shift = 0
-    while True:
-        b = reader.read(1)
-        if not b:
-            raise EOFError()
-        byte = b[0]
-        result |= (byte & 0x7F) << shift
+    for index in range(_MAX_VLQ_BYTES):
+        if pos >= len(raw):
+            raise ValueError("length cut off at the end of the batch")
+        byte = raw[pos]
+        pos += 1
+        result |= (byte & 0x7F) << (7 * index)
         if byte & 0x80 == 0:
-            break
-        shift += 7
-    return result
+            return result, pos
+    raise ValueError("length longer than 5 bytes")
 
 
 def parse_render_batch_strings(raw: bytes) -> List[str]:
@@ -89,6 +94,12 @@ def parse_render_batch_strings(raw: bytes) -> List[str]:
 
     Returns an empty list if the buffer is too small or malformed - callers
     should treat that as "no incremental data" and rely on the full scrape.
+
+    The strings are decoded in place: the work grows with the size of the
+    batch, whatever the table says. Blazor stores each string once, so the
+    decoded strings of a valid batch are shorter than the batch itself; a
+    table that decodes far more (entries pointing at the same long string)
+    counts as malformed.
     """
     if not raw or len(raw) < 20:
         return []
@@ -104,13 +115,20 @@ def parse_render_batch_strings(raw: bytes) -> List[str]:
         offsets = struct.unpack_from("<%di" % count, table_region, 0)
 
         strings: List[str] = []
+        budget = 2 * len(raw)
         for off in offsets:
             if off < 0 or off >= len(raw):
+                # Keeps the indices of the following strings aligned.
                 strings.append("")
                 continue
-            reader = io.BytesIO(raw[off:])
-            length = _read_vlq(reader)
-            strings.append(reader.read(length).decode("utf-8", "replace"))
+            length, start = _read_vlq(raw, off)
+            end = start + length
+            if end > len(raw):
+                raise ValueError("string runs past the end of the batch")
+            budget -= length
+            if budget < 0:
+                raise ValueError("string table decodes more than the batch holds")
+            strings.append(raw[start:end].decode("utf-8", "replace"))
         return strings
     except Exception as e:  # noqa: BLE001 - never let a bad frame break the loop
         _LOGGER.debug("[Enpal RenderBatch] string-table decode failed: %s", e)

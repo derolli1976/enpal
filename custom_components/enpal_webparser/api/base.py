@@ -1,6 +1,6 @@
 """Abstract Base Class for Enpal API Clients"""
 from abc import ABC, abstractmethod
-from typing import Dict, List, Any, Optional, Callable, Awaitable
+from typing import Dict, Optional, Callable, Awaitable
 
 
 class EnpalApiClient(ABC):
@@ -34,7 +34,6 @@ class EnpalApiClient(ABC):
                 'value': str,             # String representation of value
                 'unit': Optional[str],    # Unit (kWh, W, V, etc.)
                 'device_class': Optional[str],  # HA device class
-                'enabled': bool,          # If sensor group is enabled
                 'enpal_last_update': Optional[str],  # ISO timestamp
                 'group': str,             # Group name (Battery, Inverter, etc.)
             }
