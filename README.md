@@ -18,7 +18,7 @@
 
 Eine Home Assistant Integration für Enpal Solaranlagen. Sie liest die Daten lokal von der Enpal Box, ohne Cloud, und stellt über 100 Sensoren für Solaranlage, Batterie, Wallbox und Wärmepumpe bereit.
 
-> 🆕 **Enpal API:** Enpal bringt eine offizielle lokale Schnittstelle auf die Enpal Box. Die Integration unterstützt sie bereits. Die passende Firmware kommt in der nächsten Zeit nach und nach auf die Boxen. Du musst nichts tun: Sobald deine Box sie anbietet, führt dich ein Hinweis unter **Einstellungen → Reparaturen** durch die Umstellung. Entitäten, Historie und Energy Dashboard bleiben erhalten.
+> 🆕 **Enpal API:** Die Integration unterstützt die offizielle lokale Schnittstelle der Enpal Box. Enpal verteilt die passende Firmware nach und nach. Sobald deine Box sie anbietet, führt dich ein Hinweis unter **Einstellungen → Reparaturen** durch die Umstellung.
 
 ---
 
@@ -81,9 +81,7 @@ Die Enpal API braucht einen Schlüssel der Box. Der Assistent bietet zwei Wege a
 
 ## 🚗 Wallbox-Steuerung
 
-Meldet die Box eine Wallbox, richtet die Integration die Steuerung selbst ein: Schalter zum Laden, Auswahl des Lademodus und Buttons. Mit der Enpal API läuft die Steuerung über deren Verbindung, sonst über die Wallbox-Seite der Box. Dafür braucht die Box Firmware 8.50 oder neuer. Brauchst du die Steuerung nicht, deaktivierst du die Entitäten in Home Assistant.
-
-Das alte [Enpal Wallbox Add-on](https://github.com/derolli1976/enpal-wallbox-addon) wird nicht mehr genutzt. Läuft es noch, erinnert dich ein Hinweis unter Reparaturen ans Deinstallieren.
+Meldet die Box eine Wallbox, richtet die Integration die Steuerung selbst ein: Schalter zum Laden, Auswahl des Lademodus und Buttons. Mit der Enpal API läuft die Steuerung über deren Verbindung, sonst über die Wallbox-Seite der Box. Dafür braucht die Box Firmware 8.50 oder neuer. Brauchst du die Steuerung nicht, deaktivierst du die Entitäten in Home Assistant. Ein separates Add-on ist nicht nötig.
 
 ---
 

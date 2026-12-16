@@ -2,9 +2,7 @@
 
 Mit 4.0.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
 
-Außerdem ist die Integration gründlich überarbeitet. Einige alte Funktionen entfallen, die Entitäten heißen nach dem Standard von Home Assistant und die Mindestversion ist Home Assistant 2026.10. Deshalb ist 4.0.0 eine neue Hauptversion. Was du beim Update beachten solltest, steht unter Kompatibilität.
-
-Das Release fasst die Betas 3.4.0b4, 3.4.0b5, 3.9.9b1, 3.9.9b2 und 3.9.9b3 zusammen.
+Außerdem ist die Integration gründlich überarbeitet. Einige alte Funktionen entfallen, die Entitäten heißen nach dem Standard von Home Assistant und die Mindestversion ist Home Assistant 2026.10. Was du beim Update beachten solltest, steht unter Kompatibilität.
 
 ---
 
@@ -73,7 +71,14 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 
 ## 🧪 Getestet
 
-_Wird nach Abschluss der Tests ergänzt._
+- Automatische Tests für alle Datenquellen.
+- Echte Enpal Box mit Huawei-Wechselrichter, Batterie und Wallbox, Firmware 8.53, in Home Assistant 2026.12:
+  - Neueinrichtung mit jeder Datenquelle und Wechsel zwischen ihnen.
+  - Update von 3.3.0 mit Energy Dashboard: Entity-IDs und Statistik bleiben erhalten, danach Umstellung auf die Enpal API.
+  - Wallbox: Lademodus, Start und Stopp.
+  - Neustart von Home Assistant und Ausfall der Box.
+- Einrichtung und Erneuerung des Schlüssels mit einer nachgebildeten Box.
+- Home Assistant 2026.10 als Mindestversion.
 
 ## 🔄 Kompatibilität
 
