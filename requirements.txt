@@ -1,7 +1,6 @@
 bs4
 homeassistant==2026.10.0
 voluptuous
-requests
 pytest-asyncio>=0.21
 msgpack>=1.0.7
 noiseprotocol==0.3.1

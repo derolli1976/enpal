@@ -11,11 +11,9 @@ __pycache__/
 *.zip
 .coverage
 
-# PoC / sniffer output may contain personal data (box IP, serials, sensor values)
-poc/*
-!poc/.gitkeep
-
-# PyInstaller (scripts/sniff_websocket.py local builds)
+# Old local captures and builds may contain personal data (box IP, serials,
+# sensor values, tokens) - never commit
+poc/
 build/
 dist/
 *.spec
