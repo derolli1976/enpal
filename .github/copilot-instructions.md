@@ -42,7 +42,7 @@ This is a Home Assistant custom integration that reads data from local Enpal sol
 - **`wallbox_api.py`**: Centralized API client for all wallbox communication. `WallboxApiClient` clicks the buttons of the Blazor `/wallbox` page and raises `HomeAssistantError` when the page is unreachable or a click fails; `EnpalApiWallboxClient` controls the wallbox over the Enpal API
 - **`api/websocket_client.py`**: Blazor SignalR client. Connect/handshake, ping loop, message read loop. Handles `JS.RenderBatch` pushes incrementally (see below) and exposes `_scrape_and_parse()` as the full-scrape baseline source
 - **`api/render_batch.py`**: Decodes the Blazor RenderBatch binary payload (`parse_render_batch_strings`, `extract_changed_rows`, `is_patchable_value`). Pure functions, defensive: returns `[]` on malformed/empty frames
-- **`api/wallbox_client.py`**, **`api/html_client.py`**, **`api/protocol.py`**, **`api/base.py`**: Blazor button clicks, HTTP client, SignalR/MessagePack protocol helpers (loaded standalone by `scripts/sniff_websocket.py`, like `api/render_batch.py`: no relative imports there), shared base
+- **`api/wallbox_client.py`**, **`api/html_client.py`**, **`api/protocol.py`**, **`api/base.py`**: Blazor button clicks, HTTP client, SignalR/MessagePack protocol helpers, shared base
 
 ### WebSocket Incremental RenderBatch Parsing (Firmware 8.50)
 In WebSocket mode the box pushes a binary Blazor RenderBatch on every change (~every 5 s). Instead of re-scraping the full page each time, `websocket_client._on_render_batch` patches a cached baseline incrementally.
@@ -184,11 +184,12 @@ These steps are identical for every release (beta and final):
 ## Branch Context
 Keep this section short: current state and links. Details of each version belong in the release notes, not here.
 
-- **Current**: release prep on `dev`, test beta **3.9.9b3** (published betas since 3.3.0: 3.4.0b4, 3.4.0b5, 3.9.9b1, 3.9.9b2). Minimum Home Assistant 2026.10.0. The final release becomes **4.0.0**, a major version because the sensor group selection and the wallbox add-on were removed. Working PRs into `dev` keep the current version; only a beta that gets published bumps it (`3.9.9bN`). Release notes of the beta: [docs/RELEASE_NOTES_3.9.9b3.md](../docs/RELEASE_NOTES_3.9.9b3.md).
+- **Current**: release prep on `dev`, test beta **3.9.9b3** (the only pre-release since 3.3.0 still online). Minimum Home Assistant 2026.10.0. The final release becomes **4.0.0**, a major version because the sensor group selection and the wallbox add-on were removed. Working PRs into `dev` keep the current version; only a beta that gets published bumps it (`3.9.9bN`). Release notes of the beta: [docs/RELEASE_NOTES_3.9.9b3.md](../docs/RELEASE_NOTES_3.9.9b3.md).
 - **Release PR**: draft PR #205 dev → main "Release 4.0.0 - Enpal API und Code-Review", milestone v4.0.0. Release notes: [docs/RELEASE_NOTES_4.0.0.md](../docs/RELEASE_NOTES_4.0.0.md), README on the state of 4.0.0. Tracking issue #199 stays open until Enpal rolls the firmware out more widely.
 - **Tests**: end-to-end test on the real box done with 3.9.9b2; the last change (IPv6 address check, #222) was tested manually. The user merges #205 once Enpal has rolled out the Enpal API; afterwards a separate release branch from `main` sets the manifest to `4.0.0` and updates this section. The Enpal API keeps its "(Beta)" label in 4.0.0; review the wording once Enpal publishes the API description on GitHub.
 - **Earlier releases**: see `docs/RELEASE_NOTES_*.md` (3.3.0 sub-devices, 3.2.0 InfluxDB data source and Sungrow system state, 3.1.x firmware 8.51 support).
-- **Diagnostics**: `scripts/sniff_websocket.py` (writes `poc/ws_sniff_*.jsonl`) is built as an executable by `build-sniffer.yml`. Old one-off analysis scripts and planning documents were removed in 3.4.0b8; they are in the git history.
+- **Scripts**: `scripts/enpal_api_cli.py` tries the Enpal API against a real box (status, enrol, capture, wallbox); `scripts/fixtures_to_enpal_api.py` generates the Enpal API test fixtures from the HTML fixtures and `tests/websocket.json`. The WebSocket sniffer, the InfluxDB analysis scripts, the deploy script and the release notes of deleted pre-releases were removed before 4.0.0; they are in the git history.
+- **Release notes**: `docs/` keeps the notes of final releases and of pre-releases that are still online on GitHub.
 
 ## Documentation Writing Style (README, Release Notes, German user-facing docs)
 User-facing docs are written in German. Avoid AI-typical phrasing and "AI slop". Target style: short, concrete declarative sentences.

@@ -9,7 +9,7 @@ from typing import List, Any
 _LOGGER = logging.getLogger(__name__)
 
 # SignalR length prefixes are .NET 7-bit encoded int32 values: at most 5 bytes.
-# render_batch.py has the same limit; both files stay free of package imports.
+# render_batch.py has the same limit.
 _MAX_VLQ_BYTES = 5
 
 # Largest WebSocket message the Blazor clients accept (aiohttp's default,
@@ -17,7 +17,6 @@ _MAX_VLQ_BYTES = 5
 BLAZOR_MAX_MESSAGE = 4 * 1024 * 1024
 
 
-# Inline ComponentDescriptor to avoid circular imports in standalone mode
 class ComponentDescriptor:
     """Blazor server component descriptor"""
     def __init__(self):
