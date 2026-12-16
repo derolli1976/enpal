@@ -1,8 +1,8 @@
 # 4.0.0 - Enpal API: die offizielle lokale Schnittstelle
 
-Mit 4.0.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware in der nächsten Zeit nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
+Mit 4.0.0 unterstützt die Integration die neue offizielle lokale Schnittstelle von Enpal, die **Enpal API**. Enpal verteilt die passende Firmware nach und nach auf die Boxen. Bis sie bei dir ankommt, läuft alles weiter wie bisher. Du musst nichts tun.
 
-Außerdem ist die Integration gründlich überarbeitet. Dabei entfallen einige alte Funktionen, etwa die Auswahl der Sensorgruppen, das Wallbox Add-on und die Option "Wallbox-Steuerung aktivieren", und die Entitäten heißen jetzt nach dem Standard von Home Assistant. Die Integration braucht Home Assistant 2026.10 oder neuer. Deshalb ist 4.0.0 eine neue Hauptversion; was sich ändert, steht unter Kompatibilität.
+Außerdem ist die Integration gründlich überarbeitet. Einige alte Funktionen entfallen, die Entitäten heißen nach dem Standard von Home Assistant und die Mindestversion ist Home Assistant 2026.10. Deshalb ist 4.0.0 eine neue Hauptversion. Was du beim Update beachten solltest, steht unter Kompatibilität.
 
 Das Release fasst die Betas 3.4.0b4, 3.4.0b5, 3.9.9b1, 3.9.9b2 und 3.9.9b3 zusammen.
 
@@ -10,14 +10,13 @@ Das Release fasst die Betas 3.4.0b4, 3.4.0b5, 3.9.9b1, 3.9.9b2 und 3.9.9b3 zusam
 
 ## ✨ Neu: Datenquelle "Enpal API"
 
-- Die Box schickt neue Werte von sich aus, etwa alle 5 Sekunden.
+- Die Box schickt neue Werte von sich aus, im Abstand weniger Sekunden.
 - Die Verbindung ist verschlüsselt und mit einem Schlüssel geschützt.
 - Du bekommst alle Werte der Box, auch die, die auf der Weboberfläche ausgeblendet sind.
-- Entity-IDs, Historie, Statistiken und Energy Dashboard bleiben erhalten. Ausnahme sind die Lebenszeitzähler der Batterie, wenn deine Box sie bisher am Wechselrichter zeigte (siehe Kompatibilität).
 - Die Wallbox (Start, Stopp, Lademodus) läuft über dieselbe Verbindung.
-- Meldet die Box einen Wert kurz als fehlend, behält die Integration bis zu 2 Minuten den letzten Wert. So flackert z. B. der Zähler für den Netzbezug nicht, den manche Boxen bei höherem Bezug immer wieder kurz verwerfen.
-- Zustandswerte ohne Einheit, etwa der System State des Wechselrichters mit seinen abgeleiteten Sensoren, Seriennummern und Softwareversionen, behalten ihren letzten Wert bis zu 2 Stunden. Die Box liest manche davon nur alle paar Minuten und meldet sie dazwischen bis zu 70 Minuten lang als fehlend. Die Weboberfläche zeigt in dieser Zeit den letzten Wert, so bleiben sie auch mit der Enpal API sichtbar.
-- Liefert die Box den Gesamtverbrauch nicht (Anlagen mit Huawei-Wechselrichter), berechnet die Integration ihn wie die Weboberfläche der Box: Erzeugung + Netzbezug + Batterie-Entladung − Einspeisung − Batterie-Ladung. Einzelne Werte, die die Box trotzdem ab und zu schickt, übernimmt sie nicht. Auf Firmware 8.53 ist der Gesamtverbrauch der Box im Dezember 2026 um rund 2660 kWh gesprungen und dann stehen geblieben. Der Tageszähler und die übrigen Zähler liefen richtig weiter.
+- Entity-IDs, Historie, Statistiken und Energy Dashboard bleiben erhalten. Die wenigen Ausnahmen stehen unter Kompatibilität.
+- Meldet die Box einen Wert kurz als fehlend, behält die Integration den letzten Wert für eine kurze Zeit. Zustandswerte ohne Einheit, etwa der System State des Wechselrichters, Seriennummern und Softwareversionen, liest die Box nur selten. Sie bleiben deshalb länger sichtbar, so wie auf der Weboberfläche.
+- Liefert die Box den Gesamtverbrauch nicht, berechnet die Integration ihn wie die Weboberfläche der Box aus Erzeugung, Netzbezug, Einspeisung und den Batteriezählern. Der berechnete Zähler geht nie zurück.
 
 In der Auswahl der Datenquelle ist die Enpal API noch als Beta gekennzeichnet, bis sie auf mehr Boxen im Einsatz ist.
 
@@ -27,7 +26,7 @@ Sobald deine Box die Enpal API anbietet, erscheint unter **Einstellungen → Rep
 
 Für die Umstellung braucht die Integration einen Schlüssel (PSK) der Box. Der Assistent bietet zwei Wege an:
 
-1. **Neuen Schlüssel holen:** Enpal Box über ihre Sicherung 5 bis 10 Minuten ausschalten, wieder einschalten und innerhalb von 10 Minuten im Assistenten weitermachen. Ist die Box noch nicht ganz hochgefahren, wartet der Assistent bis zu 1,5 Minuten auf sie.
+1. **Neuen Schlüssel holen:** Schalte die Enpal Box über ihre Sicherung 5 bis 10 Minuten aus, schalte sie wieder ein und mach innerhalb von 10 Minuten im Assistenten weiter. Ist die Box noch nicht ganz hochgefahren, wartet der Assistent kurz auf sie.
 2. **Vorhandenen Schlüssel eingeben**, wenn z. B. evcc oder ioBroker die Enpal API schon nutzt.
 
 > ⚠️ Es gibt nur **einen** Schlüssel für alle Programme. Ein neuer Schlüssel macht den bisherigen ungültig. evcc, ioBroker und Co. brauchen dann ebenfalls den neuen. Die Integration zeigt ihn dir einmal an, notiere ihn dir.
@@ -38,29 +37,39 @@ Lehnt die Box den Schlüssel später ab, meldet Home Assistant "Neu-Authentifizi
 
 ## 🛠️ Verbesserungen für alle Datenquellen
 
-- **Firmware 8.53:** Die Box und ihre Firmware-Version werden wieder erkannt. Der Hinweis "HTML-Modus funktioniert nicht mehr" erscheint nur noch, wenn die Box wirklich keine Daten liefert.
-- **Einrichtung:** Der Assistent erscheint vollständig in deiner Sprache. "Keines davon" bei der Gerätesuche führt jetzt zur manuellen Eingabe.
-- **Manuelle Einrichtung:** Der Assistent fragt nach der IP-Adresse der Box, z. B. `192.168.1.50`. `http://` und `/deviceMessages` ergänzt die Integration selbst, eine vollständige URL geht weiter. Eine IPv6-Adresse gibst du als URL mit eckigen Klammern ein, z. B. `http://[fd00::1]`. Ist die Adresse nicht erreichbar, kommt die Meldung nach etwa 10 Sekunden statt nach knapp einer Minute.
-- **Gerätesuche:** Die Suche zeigt eine Fortschrittsanzeige und hört auf, sobald sie eine Box gefunden hat. In größeren Netzen brach sie vorher nach etwa einer Minute mit "Unknown error occurred" ab, obwohl sie die Box schon gefunden hatte.
-- **Weniger Log-Einträge** und keine Warnungen mehr ab Home Assistant 2026.12.
-- **DC-Energiezähler:** Fehlt die DC-Leistung kurz, zählt der Zähler für die Lücke nichts mehr hinzu.
-- **Schutz vor Zählersprüngen:** Liefert die Box kurzzeitig einen unmöglichen Zählerstand (z. B. 22264 kWh im Tageszähler), bleibt der letzte Wert stehen. Hält der neue Stand 2 Minuten an, wird er übernommen, etwa beim Zurücksetzen der Tageszähler um Mitternacht.
-- **Box nicht erreichbar:** Antwortet die Box länger als drei Abfrageintervalle nicht (Standard: 3 Minuten), werden die Entitäten `unavailable`, statt alte Werte als aktuell zu zeigen. Der DC-Energiezähler zählt für die Ausfallzeit nichts hinzu.
-- **Keine Gruppenauswahl mehr:** Werte, die du nicht brauchst, deaktivierst du am jeweiligen Gerät (Wechselrichter, Batterie, Wallbox, Wärmepumpe, Stromsensor) oder an der einzelnen Entität.
-- **Wallbox ohne Add-on:** Die Integration steuert die Wallbox in jeder Datenquelle selbst, über die Enpal API oder die Wallbox-Seite der Box. Das alte Wallbox Add-on wird nicht mehr genutzt. Läuft es noch, erinnert dich ein Hinweis unter Reparaturen ans Deinstallieren. Schlägt ein Wallbox-Befehl fehl, zeigt die Oberfläche eine Fehlermeldung.
-- **Wallbox:** Leistung und Ströme zeigen bei unbekanntem Wallbox-Status nicht mehr 0. Befehle und Statusabfragen laufen nacheinander. Bestätigt die Wallbox einen Befehl nicht, zeigen Schalter und Moduswahl nach 2 Minuten (bei längerem Abfrageintervall nach zwei Intervallen) wieder den tatsächlichen Zustand.
-- **Kein Hängen bei einer stummen Box:** Antwortet die Box beim Verbindungsaufbau nicht, bricht die Integration nach 30 Sekunden ab, statt hängen zu bleiben.
-- **InfluxDB-Token:** Er steht nicht mehr im Log und erscheint in den Optionen nur noch als verdecktes Feld. Lässt du das Feld leer, bleibt der gespeicherte Token.
-- **Weniger Optionen:** Die wirkungslose Option "HTTP-Timeout" ist entfernt.
-- **Umbenannte Entitäten:** Wallbox-Schalter, Moduswahl, Buttons, Wallbox-Leistung und der DC-Tageszähler funktionieren auch, wenn du ihre Bezugs-Entitäten umbenennst.
-- **Ohne psutil:** Die Gerätesuche ermittelt die eigenen Netzwerke über Home Assistant.
+### Einrichtung
+
+- Der Assistent erscheint vollständig in deiner Sprache.
+- Die Gerätesuche zeigt eine Fortschrittsanzeige und hört auf, sobald sie eine Box gefunden hat. In größeren Netzen brach sie vorher mit einem Fehler ab. Sie ermittelt die eigenen Netzwerke jetzt über Home Assistant. "Keines davon" führt zur manuellen Eingabe.
+- Bei der manuellen Einrichtung gibst du die IP-Adresse der Box ein. `http://` und `/deviceMessages` ergänzt die Integration selbst, eine vollständige URL geht weiter. Eine IPv6-Adresse gibst du als URL mit eckigen Klammern ein, z. B. `http://[fd00::1]`. Ist die Adresse nicht erreichbar, kommt die Meldung nach wenigen Sekunden.
+- Mit Firmware 8.53 werden die Box und ihre Firmware-Version wieder erkannt. Der Hinweis "HTML-Modus funktioniert nicht mehr" erscheint nur noch, wenn die Box wirklich keine Daten liefert.
+
+### Wallbox
+
+- Die Integration steuert die Wallbox selbst, über die Enpal API oder die Wallbox-Seite der Box. Das Wallbox Add-on wird nicht mehr gebraucht. Läuft es noch, erinnert dich ein Hinweis unter Reparaturen ans Deinstallieren.
+- Meldet die Box eine Wallbox, richtet die Integration Steuerung und Status selbst ein.
+- Schlägt ein Befehl fehl, zeigt die Oberfläche eine Fehlermeldung. Bestätigt die Wallbox einen Befehl nicht, zeigen Schalter und Moduswahl nach kurzer Zeit wieder den tatsächlichen Zustand.
+- Befehle und Statusabfragen laufen nacheinander.
+- Leistung und Ströme zeigen bei unbekanntem Status nicht mehr 0.
+- Selbst gewählte Quellen für Lademodus und Status bleiben beim Speichern der Optionen erhalten. Die Auswahl zeigt die Wallbox-Werte, die die Integration von der Box bekommt, auch mit Firmware 8.51.
+
+### Zähler und Werte
+
+- **Schutz vor Zählersprüngen:** Liefert die Box kurzzeitig einen unmöglichen Zählerstand, bleibt der letzte Wert stehen. Hält der neue Stand an, etwa beim Zurücksetzen der Tageszähler um Mitternacht, wird er übernommen.
+- **DC-Energiezähler:** Fehlt die DC-Leistung oder ist die Box nicht erreichbar, zählt der Zähler für die Lücke nichts hinzu.
 - **DC-Tageszähler:** Er meldet den Tagesbeginn so, wie die Statistik von Home Assistant ihn erwartet, und richtet sich nach der Zeitzone von Home Assistant.
-- **InfluxDB:** Ein einzelner ungültiger Messwert (NaN) lässt nicht mehr den ganzen Abruf scheitern.
-- **Entlastung:** Die Seite der Box wird nicht mehr im Haupt-Thread von Home Assistant ausgewertet.
-- **Namen nach Home-Assistant-Standard:** Home Assistant setzt den Gerätenamen vor den Namen der Entität, etwa "Wechselrichter Power DC Total". Die Bedienelemente der Wallbox und die berechneten DC-Zähler heißen auf Deutsch und Englisch passend zur Sprache von Home Assistant. Die Entity-IDs bleiben, auch bei neuen Installationen.
-- **Wallbox-Quellen:** Selbst gewählte Quellen für Lademodus und Status der Wallbox bleiben beim Speichern der Optionen erhalten. Die Auswahl zeigt die Wallbox-Werte, die die Integration von der Box bekommt, auch mit Firmware 8.51.
-- **Fehlerhafte Daten der Box:** Kaputte Nachrichten verwirft die Integration, statt die Verbindung zu beenden oder Home Assistant lange zu beschäftigen.
-- **Stabiler beim Neuladen und Entfernen** der Integration.
+- **Box nicht erreichbar:** Antwortet die Box länger als drei Abfrageintervalle nicht, werden die Entitäten `unavailable`, statt alte Werte als aktuell zu zeigen.
+- **InfluxDB:** Ein einzelner ungültiger Messwert lässt nicht mehr den ganzen Abruf scheitern.
+- Wallbox-Schalter, Moduswahl, Buttons, Wallbox-Leistung und der DC-Tageszähler funktionieren auch, wenn du ihre Bezugs-Entitäten umbenennst.
+
+### Stabilität und Sicherheit
+
+- Antwortet die Box beim Verbindungsaufbau nicht, bricht die Integration nach kurzer Zeit ab, statt hängen zu bleiben.
+- Kaputte Nachrichten der Box verwirft die Integration, statt die Verbindung zu beenden oder Home Assistant lange zu beschäftigen.
+- Die Seite der Box wird nicht mehr im Haupt-Thread von Home Assistant ausgewertet.
+- Neuladen und Entfernen der Integration laufen sauber durch.
+- Weniger Log-Einträge und keine Warnungen mehr ab Home Assistant 2026.12.
+- Der InfluxDB-Token steht nicht mehr im Log und erscheint in den Optionen nur noch als verdecktes Feld. Lässt du das Feld leer, bleibt der gespeicherte Token.
 
 ## 🧪 Getestet
 
@@ -68,21 +77,18 @@ _Wird nach Abschluss der Tests ergänzt._
 
 ## 🔄 Kompatibilität
 
-- Keine Änderungen an Entity-IDs, auch nicht bei neuen Installationen. Ausnahme sind die beiden Lebenszeitzähler der Batterie und die EEBUS-Werte über die Enpal API.
-- **Batterie-Lebenszeitzähler:** Die Enpal API und die Weboberfläche ab Firmware 8.53 ordnen Ladung und Entladung der Batterie zu. Die Integration folgt dieser Zuordnung, die Entitäten heißen dann `sensor.battery_energy_charge_lifetime` und `sensor.battery_energy_discharge_lifetime`. Neue Entitäten bekommst du mit InfluxDB, mit einer Beta der Enpal API und beim Wechsel auf die Enpal API, wenn die Zähler bisher `sensor.inverter_energy_battery_*_lifetime` hießen. Mit WebSocket und HTML bleiben die IDs, wie sie sind. Die alten Entitäten werden `unavailable`. Trage die neuen im Energy Dashboard ein. Die Reparatur "Enpal API verfügbar" nennt dir vor der Umstellung die betroffenen Entitäten.
-- **EEBUS-Werte über die Enpal API** heißen wie im WebSocket-Modus `sensor.iotedgedevice_eebus_*` statt `sensor.controlbox_eebus_*`.
-- **Gesamtverbrauch nach der Umstellung auf die Enpal API:** Hat deine Box einen falschen, eingefrorenen Gesamtverbrauch geliefert, fällt der Zähler einmal auf den berechneten Wert. Home Assistant bucht das als negativen Verbrauch in dieser Stunde. Unter **Entwicklerwerkzeuge → Statistiken** kannst du den Wert dieser Stunde korrigieren.
-- **Neue Anzeigenamen:** Home Assistant setzt den Gerätenamen vor den Namen der Entität. Dashboards und Karten ohne eigene Namen zeigen die neuen Namen. Selbst vergebene Namen bleiben.
-- **Nur noch eine Enpal Box** pro Home Assistant. Vorhandene Einträge bleiben unverändert.
-- Ist die Box nicht erreichbar, werden die Entitäten nach drei Abfrageintervallen `unavailable`.
-- Die Auswahl der Sensorgruppen entfällt. Im WebSocket-Modus können dadurch einige neue Sensoren erscheinen.
-- **Die Wallbox-Steuerung braucht Firmware 8.50 oder neuer** oder die Enpal API. Das alte Wallbox Add-on wird nicht mehr genutzt.
-- **Keine Option "Wallbox-Steuerung aktivieren" mehr:** Meldet die Box eine Wallbox, richtet die Integration Steuerung und Status selbst ein. Hattest du die Option bisher aus, bekommst du die Wallbox-Entitäten jetzt dazu. Brauchst du sie nicht, deaktiviere sie. Die Option wird beim ersten Start aus der Konfiguration entfernt.
-- Die Option "HTTP-Timeout" entfällt, sie hatte keine Wirkung.
-- Die Abhängigkeit `psutil` entfällt.
-- Nicht mehr genutzte Optionen werden beim ersten Start aus der Konfiguration entfernt.
-- Bestehende Einträge behalten ihre Datenquelle. WebSocket, HTML und InfluxDB funktionieren weiter. Die Enpal API wird nur angeboten.
 - **Neue Mindestversion: Home Assistant 2026.10.0.** Mit einer älteren Version bietet HACS das Update nicht an, deine installierte Version läuft weiter.
+- **Datenquelle:** Bestehende Einträge behalten ihre Datenquelle. WebSocket, HTML und InfluxDB funktionieren weiter. Die Enpal API wird nur angeboten.
+- **Entity-IDs** bleiben, auch bei neuen Installationen. Ausnahmen:
+  - **Batterie-Lebenszeitzähler:** Die Enpal API und die Weboberfläche ab Firmware 8.53 ordnen Ladung und Entladung der Batterie zu. Die Integration folgt dem, die Entitäten heißen dann `sensor.battery_energy_charge_lifetime` und `sensor.battery_energy_discharge_lifetime`. Das betrifft InfluxDB und die Enpal API, wenn die Zähler bisher `sensor.inverter_energy_battery_*_lifetime` hießen. Mit WebSocket und HTML bleibt alles, wie es ist. Die alten Entitäten werden `unavailable`, trage die neuen im Energy Dashboard ein. Die Reparatur "Enpal API verfügbar" nennt dir die betroffenen Entitäten vor der Umstellung.
+  - **EEBUS-Werte über die Enpal API** heißen wie im WebSocket-Modus `sensor.iotedgedevice_eebus_*` statt `sensor.controlbox_eebus_*`.
+- **Gesamtverbrauch nach dem Wechsel auf die Enpal API:** Hat deine Box bisher einen falschen, eingefrorenen Gesamtverbrauch geliefert, fällt der Zähler einmal auf den berechneten Wert. Home Assistant bucht das als negativen Verbrauch in dieser Stunde. Unter **Entwicklerwerkzeuge → Statistiken** kannst du den Wert korrigieren.
+- **Anzeigenamen:** Home Assistant setzt den Gerätenamen vor den Namen der Entität, etwa "Wechselrichter Power DC Total". Die Bedienelemente der Wallbox und die berechneten DC-Zähler heißen passend zur Sprache von Home Assistant. Dashboards und Karten ohne eigene Namen zeigen die neuen Namen, selbst vergebene Namen bleiben.
+- **Keine Gruppenauswahl mehr:** Werte, die du nicht brauchst, deaktivierst du am jeweiligen Gerät (Wechselrichter, Batterie, Wallbox, Wärmepumpe, Stromsensor) oder an der einzelnen Entität. Im WebSocket-Modus können dadurch einige neue Sensoren erscheinen.
+- **Wallbox:** Die Steuerung braucht Firmware 8.50 oder neuer oder die Enpal API. Die Option "Wallbox-Steuerung aktivieren" entfällt. Hattest du sie bisher aus, bekommst du die Wallbox-Entitäten jetzt dazu. Brauchst du sie nicht, deaktiviere sie.
+- **Entfernte Optionen:** "HTTP-Timeout" hatte keine Wirkung und entfällt. Nicht mehr genutzte Optionen werden beim ersten Start aus der Konfiguration entfernt.
+- **Nur noch eine Enpal Box** pro Home Assistant. Vorhandene Einträge bleiben unverändert.
+- Die Abhängigkeit `psutil` entfällt.
 
 ## ❤️ Unterstützung
 
